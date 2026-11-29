@@ -1,7 +1,7 @@
 name: monthly
 
 # 월간 MCP 보고서 초안 생성 (수동 실행만, 2026-11-27)
-#   node scanner/monthly.ts <YYYY-MM> out → MONTHLY-YYYY-MM.md(표 + 해설 자리 TODO)를 artifact 로 올린다.
+#   node scanner/monthly.ts <YYYY-MM> out → MONTHLY-YYYY-MM.md(표 + 해설 자리 TODO)와 게시용 .html 을 artifact 로 올린다.
 #   monthly-YYYY-MM.json 은 내부용(게시 금지, claude/lowdown-monthly-report-plan-2026-11-09.md)이라 올리지 않는다.
 #   공개 저장소의 artifact 는 GitHub 로그인한 누구나 받을 수 있으므로 md 만, 보관 7일.
 # 실행 시각: 달이 끝난 뒤(UTC 1일 00:00 = KST 09:00 이후). 그 전에 돌리면 md 에 DRAFT 표시가 붙는다.
@@ -65,6 +65,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: monthly-${{ inputs.month }}
-          path: out/MONTHLY-${{ inputs.month }}.md
+          path: |
+            out/MONTHLY-${{ inputs.month }}.md
+            out/MONTHLY-${{ inputs.month }}.html
           retention-days: 7
           if-no-files-found: error
