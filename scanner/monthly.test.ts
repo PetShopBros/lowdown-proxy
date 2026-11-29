@@ -8,6 +8,7 @@ import {
   declaredVsObserved,
   fetchRegistryDecls,
   newState,
+  NOTABLE_RULES,
   normVersion,
   parseMonth,
   renderMonthly,
@@ -201,6 +202,18 @@ describe('buildMonthly / renderMonthly', () => {
     assert.match(md, /radar rules \(R1–R3\): 11, of which 6 without a server version change/);
     assert.match(md, /200 package versions run; 40\.0% answered/);
     assert.doesNotMatch(md, /P1_npm_deprecated/);
+    assert.match(md, /radar rules \(P1–P7\): 9\./); // 2026-11-30 P 합계(P3 포함)
+  });
+
+  test('8절: 기록하는 것 목록 (고정 문단, 해설 자리·Basis 없음)', () => {
+    const at = md.indexOf('## 8. What Lowdown records');
+    assert.ok(at > md.indexOf('### Coverage'));
+    const s8 = md.slice(at);
+    for (const h of ['### Observations', '### Ways to read', '### Bulk data and integrity', '### About Lowdown itself']) assert.ok(s8.includes(h), h);
+    for (const w of ['menu `status`', 'menu `tools`', 'menu `content-flags`', 'menu `registry`', 'menu `packages`', 'menu `payment`', 'menu `agent-reports`', 'install-check', 'change-watch', '/api/find', '/mcp', 'lowdown-mcp', 'feed.xml', 'badge.svg', 'lowdown.evidence-snapshot', 'lowdown-attestation/1', 'OpenTimestamps', 'status.json', '/agents', 'P1–P7', 'R1–R3', 'stdio sandbox']) assert.ok(s8.includes(w), w);
+    assert.doesNotMatch(s8, /TODO|_Basis:/);
+    assert.doesNotMatch(s8, /`watch`|bulk-history|receipt/i);
+    assert.equal(NOTABLE_RULES.length, 10);
   });
 
   test('절마다 기준과 재계산 가능 여부, 해설 자리', () => {

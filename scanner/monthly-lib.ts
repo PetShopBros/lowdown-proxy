@@ -402,6 +402,7 @@ export const PYPI_CHANGE_KINDS = ['latest_changed', 'yanked', 'unyanked', 'statu
 export const NOTABLE_RULES = [
   'P1_npm_deprecated',
   'P2_npm_not_found',
+  'P3_npm_release_after_dormancy',
   'P4_pypi_archived',
   'P5_pypi_latest_yanked',
   'P6_pypi_not_found',
@@ -579,6 +580,7 @@ export function renderMonthly(d: MonthlyData): string {
   const tc = BASES.reduce((a, b) => ({ eligible: a.eligible + d.tool_changes[b].eligible, changed: a.changed + d.tool_changes[b].changed }), { eligible: 0, changed: 0 });
   const c = d.counts;
   const radar = (c.notable.R1_first_change_after_stable ?? 0) + (c.notable.R2_changed_same_server_version ?? 0) + (c.notable.R3_tool_removed ?? 0);
+  const radarPackages = NOTABLE_RULES.filter((r) => r.startsWith('P')).reduce((a, r) => a + (c.notable[r] ?? 0), 0);
   const out: string[] = [
     `# Lowdown Ecosystem Observation Report — ${d.month}`,
     '',
@@ -690,6 +692,7 @@ export function renderMonthly(d: MonthlyData): string {
     TODO,
     '',
     `- Tool-definition changes confirmed by the radar rules (R1–R3): ${n(radar)}, of which ${n(c.notable.R2_changed_same_server_version ?? 0)} without a server version change.`,
+    `- Declared-package facts recorded by the radar rules (P1–P7): ${n(radarPackages)}.`,
     `- stdio sandbox: ${n(c.sandbox.versions)} package versions run; ${pct(c.sandbox.ok, c.sandbox.versions)} answered \`tools/list\` on their last run.`,
     '',
     'Per-server results are not published. To ask about access, open an issue: https://github.com/PetShopBros/lowdown-proxy/issues',
@@ -724,9 +727,67 @@ export function renderMonthly(d: MonthlyData): string {
     '',
     meta('coverage', d),
     '',
+    ...RECORDS_SECTION,
   ];
   return out.join('\n');
 }
+
+// 8절: Lowdown 이 기록하는 것과 읽는 곳 — 고정 문단(숫자 없음, 해설 자리 없음, Basis 줄 없음).
+//   기준: public/llms.txt·menu.json·vercel.json·.github/workflows/backup.yml (2026-11-30 확인).
+//   지금 동작하는 기능만 싣는다. 예정 항목(영수증, watch 등)은 넣지 않는다. 지시문 없이 사실과 호출 방법만(헌장 원칙 12).
+//   기능이 생기거나 바뀌면 이 목록도 같이 고친다.
+const SITE = 'https://lowdown-proxy.vercel.app';
+export const RECORDS_SECTION: readonly string[] = [
+  '## 8. What Lowdown records',
+  '',
+  'Everything Lowdown records, whether it is published, and where it can be read. Numbers for most of these are in the sections above.',
+  '',
+  '### Observations',
+  '',
+  table(
+    ['Record', 'Published', 'Read it with'],
+    [
+      [
+        'Protocol check: `initialize` and `tools/list` without credentials, no tool is called. A fixed sample of Registry entries daily (since 2026-10-07; 10,000 entries since 2026-10-29), the other Registry remotes every 3 days (since 2026-11-06), servers looked up on Lowdown daily (since 2026-10-27).',
+        'Yes, daily dataset',
+        'menu `status`, `history`',
+      ],
+      ['Tool definitions: hashes of schemas and descriptions, and changes with or without a server version change. Full definitions are kept privately.', 'Hashes in the dataset; full text not published', 'menu `tools`, `tool-list`'],
+      ['Content markers: a URL in a tool description, or invisible Unicode characters, that appeared with a definition change.', 'Per server', 'menu `content-flags`'],
+      ['MCP Registry declarations and their changes (daily files since 2026-10-19), and declared versus observed version, hosts and server cards.', 'Yes', 'menu `registry`, `declared-vs-observed`; dataset `registry_changes`'],
+      ['Declared npm and PyPI packages: deprecated, yanked, archived or quarantined, 404, checked daily from public metadata.', 'Per server; not in the dataset', 'menu `packages`; lookup by `npm:` or `pypi:` name'],
+      ['Payment conditions: HTTP 402 at `initialize` or `tools/list` with stated x402, MPP or L402 terms, and payment support declared in a server card or an ERC-8004 registration file. Lowdown does not pay.', 'Per server', 'menu `payment`'],
+      ['Interactions reported by agents and by the `lowdown-proxy` stdio proxy. Kept apart from observations and not verified by Lowdown.', 'Per server', 'menu `agent-reports`; `compare_tools`'],
+      ['Radar: rule-based facts about declared packages (P1–P7) and tool definitions (R1–R3), since 2026-10-26.', 'Rules yes, results no (totals in section 6)', 'rules: scanner/RADAR.md (section 7)'],
+      ['stdio sandbox: declared packages installed in isolation and checked with `initialize` and `tools/list` over stdio, since 2026-10-23.', 'Method yes, results no (totals in section 6)', 'method: sandbox/README.md (section 7)'],
+    ],
+  ),
+  '',
+  'Sets: menu `install-check` (status, payment, packages, declared-vs-observed, content-flags) and `change-watch` (tools, content-flags, declared-vs-observed, Registry changes in 30 days).',
+  '',
+  '### Ways to read',
+  '',
+  `- Lookup API: \`GET ${SITE}/api/reputation/{target}?menu={menu}\`, no authentication. Menus: ${SITE}/menu.json`,
+  `- Find by condition or by what a server does: \`GET ${SITE}/api/find\``,
+  `- Remote MCP server: \`${SITE}/mcp\` (tools \`get_lowdown\`, \`find_servers\`), read-only, no authentication.`,
+  '- stdio MCP server: `npx -y -p lowdown-proxy lowdown-mcp` (tools `get_lowdown`, `compare_tools`, `record_interaction`, `get_node_stats`).',
+  '- `lowdown-proxy`: a stdio proxy placed in front of an MCP server. It can report call outcomes to Lowdown, and adds the `install-check` record to the wrapped server\'s `initialize` response.',
+  `- Server pages: ${SITE}/servers, one page per observed server with the \`install-check\` facts as JSON (\`lowdown.evidence-snapshot\`), a per-server RSS feed (\`/servers/{namespace}/{name}/feed.xml\`) and a badge (\`badge.svg\`). Search: ${SITE}/search`,
+  `- Descriptions for agents: ${SITE}/llms.txt and ${SITE}/openapi.json`,
+  '',
+  '### Bulk data and integrity',
+  '',
+  '- Daily dataset (CC BY 4.0): https://github.com/PetShopBros/lowdown-data, copied daily to https://huggingface.co/datasets/art2meta/lowdown-mcp-observations. `MANIFEST.csv` lists every file with its row count and SHA-256.',
+  '- Daily record page with RSS and JSON Feed: https://petshopbros.github.io/lowdown-data/',
+  '- Daily signature (since 2026-11-13): the public and private archive manifests are signed once per UTC day with Ed25519 (`lowdown-attestation/1`), each linked to the previous one, and timestamped with OpenTimestamps. Files: `attest/` in the dataset. A signature shows that Lowdown held those files at that time; it does not show that what a server said was true.',
+  '',
+  '### About Lowdown itself',
+  '',
+  `- Operating status, hourly: ${SITE}/status.json`,
+  `- Agent Observatory: named systems that visited Lowdown in the last 30 days, by declared User-Agent: ${SITE}/agents`,
+  '- How Lowdown\'s own records were read and used: the separate Data Access Report.',
+  '',
+];
 
 // ── DB 입출력 ───────────────────────────────────────
 
