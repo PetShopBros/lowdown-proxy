@@ -9,6 +9,8 @@ import {
   fetchRegistryDecls,
   newState,
   NOTABLE_RULES,
+  paymentDist,
+  paymentKeyOf,
   normVersion,
   parseMonth,
   renderMonthly,
@@ -217,7 +219,7 @@ describe('buildMonthly / renderMonthly', () => {
   });
 
   test('절마다 기준과 재계산 가능 여부, 해설 자리', () => {
-    assert.equal((md.match(/Reproducible from the public dataset: yes/g) ?? []).length, 7); // 2026-11-27 coverage 절 추가
+    assert.equal((md.match(/Reproducible from the public dataset: yes/g) ?? []).length, 8); // 2026-11-27 coverage, 2026-12-01 payment
     assert.equal((md.match(/Reproducible from the public dataset: no/g) ?? []).length, 2);
     assert.equal((md.match(/<!-- TODO: commentary -->/g) ?? []).length, 7);
   });
@@ -355,5 +357,59 @@ describe('커버율 (7절, 2026-11-27)', () => {
     assert.match(md, /\| Fixed sample \(daily\) \| \d+ \| median [\d.]+ of 30 days \|/);
     assert.match(md, /had a gap of more than 4 days since 2026-11-11; \d+ still active in the Registry with a remote had no check in the 4 days before 2026-12-01/);
     assert.match(md, /_Basis: Days with a check record per server/);
+  });
+});
+
+describe('2절 402 분류 (2026-12-01)', () => {
+  const p402 = (target: string, at: string, over: Partial<MonthRow>) =>
+    row(target, at, { http_status: 402, reached_level: 0, tool_set_hash: null, tool_count: null, server_version: null, ...over });
+
+  test('paymentKeyOf: 결제 조건·호스팅 차단·읽지 못함·기록 없음', () => {
+    assert.deepEqual(paymentKeyOf(p402('mcp:x', '2026-11-20T01:00:00Z', { payment_cause: 'payment_terms', payment_protocol: 'x402', payment_stage: 'initialize' })), { kind: 'terms', protocol: 'x402', nonstandard: false });
+    assert.deepEqual(paymentKeyOf(p402('mcp:x', '2026-11-20T01:00:00Z', { payment_cause: 'payment_terms', payment_protocol: 'mpp', payment_nonstandard: 'true', payment_stage: 'initialize' })), { kind: 'terms', protocol: 'mpp', nonstandard: true });
+    assert.deepEqual(paymentKeyOf(p402('mcp:x', '2026-11-20T01:00:00Z', { payment_cause: 'platform_limit', payment_platform: 'vercel', payment_stage: 'initialize' })), { kind: 'platform', platform: 'vercel' });
+    assert.deepEqual(paymentKeyOf(p402('mcp:x', '2026-11-20T01:00:00Z', { payment_cause: 'platform_limit', payment_platform: 'nowhere', payment_stage: 'initialize' })), { kind: 'platform', platform: 'other' });
+    assert.deepEqual(paymentKeyOf(p402('mcp:x', '2026-11-20T01:00:00Z', { payment_cause: 'unknown', payment_stage: 'tools/list' })), { kind: 'unreadable' });
+    assert.deepEqual(paymentKeyOf(p402('mcp:x', '2026-11-20T01:00:00Z', { payment_cause: 'payment_terms', payment_protocol: 'bitcoin?', payment_stage: 'initialize' })), { kind: 'unreadable' });
+    assert.deepEqual(paymentKeyOf(p402('mcp:x', '2026-11-05T01:00:00Z', {})), { kind: 'not_read' });
+  });
+
+  test('서버당 1회, 마지막 관찰 날 대표 시도 기준, 402 가 아닌 날은 세지 않음', () => {
+    const s = newState();
+    accumulate(
+      s,
+      [
+        p402('mcp:p1', '2026-11-20T01:00:00Z', { payment_cause: 'payment_terms', payment_protocol: 'x402', payment_stage: 'initialize' }),
+        p402('mcp:p1', '2026-11-21T01:00:00Z', { payment_cause: 'payment_terms', payment_protocol: 'x402', payment_nonstandard: 'true', payment_stage: 'initialize' }),
+        p402('mcp:p2', '2026-11-21T01:00:00Z', { payment_cause: 'platform_limit', payment_platform: 'alpic', payment_stage: 'tools/list' }),
+        p402('mcp:p3', '2026-11-08T01:00:00Z', {}),
+        p402('mcp:p4', '2026-11-10T01:00:00Z', { payment_cause: 'payment_terms', payment_protocol: 'l402', payment_stage: 'initialize' }),
+        row('mcp:p4', '2026-11-21T01:00:00Z'), // 마지막 날 200 → 402 분류에 들어가지 않음
+        p402('mcp:p5', '2026-11-21T01:00:00Z', { payment_cause: 'unknown', payment_stage: 'initialize' }),
+      ],
+      NOV,
+      new Set(),
+    );
+    const d = paymentDist(s);
+    assert.equal(d.servers_402, 4);
+    assert.deepEqual(d.terms.x402, { servers: 1, nonstandard: 1 });
+    assert.deepEqual(d.terms.l402, { servers: 0, nonstandard: 0 });
+    assert.equal(d.platform.alpic, 1);
+    assert.equal(d.unreadable, 1);
+    assert.equal(d.not_read, 1);
+    assert.deepEqual(d.stage, { initialize: 2, tools_list: 1, unknown: 1 });
+  });
+
+  test('보고서 2절에 표·단계 줄·기준 문장, 서버 이름 없음', () => {
+    const s = newState();
+    accumulate(s, [p402('mcp:p1', '2026-11-21T01:00:00Z', { payment_cause: 'platform_limit', payment_platform: 'vercel', payment_stage: 'initialize' })], NOV, new Set());
+    const md = renderMonthly(buildMonthly(s, new Map(), COUNTS, NOV, { version: 'v1', size: 0, from: '2026-10-07' }, new Date('2026-12-01T03:00:00Z')));
+    assert.match(md, /### What the HTTP 402 answers said\n\nServers whose last observed day returned HTTP 402: 1\./);
+    assert.match(md, /\| Hosting-platform limit, not a payment request: Vercel \| 1 \|/);
+    assert.match(md, /\| Payment terms stated: x402 \| 0 \|/);
+    assert.match(md, /Stage of the 402: 1 at `initialize`, 0 at `tools\/list`\./);
+    assert.match(md, /_Basis: Servers whose representative attempt[^_]*it is not a payment request\. Lowdown does not pay/);
+    assert.ok(md.indexOf('### What the HTTP 402') < md.indexOf('## 3. MCP Registry'));
+    assert.doesNotMatch(md, /mcp:p1/);
   });
 });

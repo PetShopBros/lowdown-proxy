@@ -28,7 +28,10 @@ const BASIS_OF: Record<string, Basis> = { scanner: 'fixed', scanner_rotating: 'r
 
 export const MONTH_COLUMNS =
   'id,target_id,observed_at,source,http_status,reached_level,error_type,' +
-  'remote_url:metadata->>remote_url,tool_set_hash:metadata->>tool_set_hash,tool_count:metadata->>tool_count,server_version:metadata->>server_version';
+  'remote_url:metadata->>remote_url,tool_set_hash:metadata->>tool_set_hash,tool_count:metadata->>tool_count,server_version:metadata->>server_version,' +
+  // 402 응답을 읽은 결과(metadata.payment, Scanner 0.6.0 = 2026-11-12 부터). 12월 보고서부터 2절에 분류해 싣는다(2026-12-01).
+  'payment_cause:metadata->payment->>cause,payment_protocol:metadata->payment->>protocol,payment_platform:metadata->payment->>platform,' +
+  'payment_nonstandard:metadata->payment->>nonstandard,payment_stage:metadata->payment->>stage';
 
 export interface MonthRow {
   id: number;
@@ -42,6 +45,11 @@ export interface MonthRow {
   tool_set_hash: string | null;
   tool_count: string | number | null;
   server_version: string | null;
+  payment_cause?: string | null;
+  payment_protocol?: string | null;
+  payment_platform?: string | null;
+  payment_nonstandard?: string | null;
+  payment_stage?: string | null;
 }
 
 export interface MonthRange {
@@ -76,6 +84,31 @@ export interface DaySummary {
   hosts: Set<string>; // 단계 1 이상에 도달한 시도의 호스트 (결과로 내보내지 않음)
   version: string | null; // 단계 1 이상 시도의 server_version
   toolCount: number | null; // 단계 2 시도의 최대 도구 수
+  payment: PaymentKey | null; // 대표 시도가 HTTP 402 일 때 그 응답을 읽은 결과
+  paymentStage: string | null;
+}
+
+/** 402 응답 분류(2026-12-01). 결제 여부·결제 가능 여부는 판단하지 않는다 — 응답이 밝힌 것만. */
+export const PAYMENT_PROTOCOLS = ['x402', 'mpp', 'l402', 'other'] as const;
+export const PAYMENT_PLATFORMS = ['vercel', 'alpic', 'supabase'] as const;
+export type PaymentKey =
+  | { kind: 'terms'; protocol: (typeof PAYMENT_PROTOCOLS)[number]; nonstandard: boolean }
+  | { kind: 'platform'; platform: (typeof PAYMENT_PLATFORMS)[number] | 'other' }
+  | { kind: 'unreadable' }
+  | { kind: 'not_read' };
+
+export function paymentKeyOf(r: MonthRow): PaymentKey {
+  const cause = r.payment_cause ?? null;
+  const proto = r.payment_protocol ?? null;
+  if (cause === null && proto === null && (r.payment_stage ?? null) === null) return { kind: 'not_read' };
+  if (cause === 'platform_limit') {
+    const pf = (PAYMENT_PLATFORMS as readonly string[]).includes(r.payment_platform ?? '') ? (r.payment_platform as (typeof PAYMENT_PLATFORMS)[number]) : 'other';
+    return { kind: 'platform', platform: pf };
+  }
+  if (cause === 'payment_terms' && (PAYMENT_PROTOCOLS as readonly string[]).includes(proto ?? '')) {
+    return { kind: 'terms', protocol: proto as (typeof PAYMENT_PROTOCOLS)[number], nonstandard: r.payment_nonstandard === 'true' };
+  }
+  return { kind: 'unreadable' };
 }
 
 interface RemoteHash {
@@ -130,7 +163,7 @@ function toolCountOf(v: string | number | null): number | null {
 }
 
 function emptyDay(day: string): DaySummary {
-  return { day, attempts: 0, blocked: 0, level: -1, http: 'none', error: 'none', hosts: new Set(), version: null, toolCount: null };
+  return { day, attempts: 0, blocked: 0, level: -1, http: 'none', error: 'none', hosts: new Set(), version: null, toolCount: null, payment: null, paymentStage: null };
 }
 
 function addToDay(d: DaySummary, r: MonthRow): void {
@@ -144,6 +177,8 @@ function addToDay(d: DaySummary, r: MonthRow): void {
     d.level = lv;
     d.http = statusKey(r.http_status);
     d.error = errorKey(r.error_type);
+    d.payment = r.http_status === 402 ? paymentKeyOf(r) : null;
+    d.paymentStage = r.http_status === 402 && (r.payment_stage === 'initialize' || r.payment_stage === 'tools/list') ? r.payment_stage : null;
   }
   if (lv >= 1) {
     const h = typeof r.remote_url === 'string' ? capHost(r.remote_url) : null;
@@ -267,6 +302,43 @@ export function statusDist(state: MonthlyState): StatusSummary {
   }
   out.http_status = distribution(http);
   out.error_type = distribution(err);
+  return out;
+}
+
+export interface PaymentSummary {
+  servers_402: number; // 마지막 관찰 날 대표 시도가 HTTP 402 인 서버
+  terms: Record<(typeof PAYMENT_PROTOCOLS)[number], { servers: number; nonstandard: number }>;
+  platform: Record<(typeof PAYMENT_PLATFORMS)[number] | 'other', number>;
+  unreadable: number;
+  not_read: number;
+  stage: { initialize: number; tools_list: number; unknown: number };
+}
+
+/** 2절 402 분류(2026-12-01): 서버당 1회, 마지막 관찰 날 대표 시도 기준 */
+export function paymentDist(state: MonthlyState): PaymentSummary {
+  const out: PaymentSummary = {
+    servers_402: 0,
+    terms: { x402: { servers: 0, nonstandard: 0 }, mpp: { servers: 0, nonstandard: 0 }, l402: { servers: 0, nonstandard: 0 }, other: { servers: 0, nonstandard: 0 } },
+    platform: { vercel: 0, alpic: 0, supabase: 0, other: 0 },
+    unreadable: 0,
+    not_read: 0,
+    stage: { initialize: 0, tools_list: 0, unknown: 0 },
+  };
+  for (const t of state.targets.values()) {
+    const d = t.last!;
+    if (d.attempts === 0 || d.http !== '402') continue;
+    out.servers_402++;
+    const p = d.payment ?? { kind: 'not_read' as const };
+    if (p.kind === 'terms') {
+      out.terms[p.protocol].servers++;
+      if (p.nonstandard) out.terms[p.protocol].nonstandard++;
+    } else if (p.kind === 'platform') out.platform[p.platform]++;
+    else if (p.kind === 'unreadable') out.unreadable++;
+    else out.not_read++;
+    if (d.paymentStage === 'initialize') out.stage.initialize++;
+    else if (d.paymentStage === 'tools/list') out.stage.tools_list++;
+    else out.stage.unknown++;
+  }
   return out;
 }
 
@@ -478,6 +550,7 @@ export interface MonthlyData {
   partial: boolean; // 달이 끝나기 전에 만든 초안
   observation_rows: number;
   status: StatusSummary;
+  payment: PaymentSummary;
   transitions: Record<Basis, TransitionSummary>;
   tool_changes: Record<Basis, ToolChangeSummary>;
   tool_count: ToolCountSummary;
@@ -492,6 +565,11 @@ export const SECTIONS: MonthlyData['sections'] = {
   status: {
     basis:
       'scanner_observations, sources scanner + scanner_rotating + scanner_requested (MCP Registry entries with a remote). One row per server: the last UTC day it was observed in the month; when a server has several remotes, the remote that reached the highest level represents it. blocked_url rows are counted as not called.',
+    reproducible: true,
+  },
+  payment: {
+    basis:
+      'Servers whose representative attempt on their last observed day in the month returned HTTP 402, classified from metadata.payment (recorded from Scanner 0.6.0, 2026-11-12; earlier 402s are counted as not read). Payment terms stated: the response named x402, MPP, L402 or another payment format (nonstandard forms counted inside). Hosting-platform limit: the hosting platform blocked the request; it is not a payment request. Lowdown does not pay and does not check that payment works.',
     reproducible: true,
   },
   transitions: {
@@ -544,6 +622,7 @@ export function buildMonthly(
     partial: now.toISOString() < range.end,
     observation_rows: state.rows,
     status: statusDist(state),
+    payment: paymentDist(state),
     transitions: transitions(state),
     tool_changes: toolChanges(state),
     tool_count: toolCountDist(state),
@@ -572,6 +651,9 @@ function meta(key: string, d: MonthlyData): string {
   const s = d.sections[key]!;
   return `_Basis: ${s.basis} Reproducible from the public dataset: ${s.reproducible ? 'yes' : 'no'}._`;
 }
+
+const PAYMENT_PROTOCOL_LABEL: Record<(typeof PAYMENT_PROTOCOLS)[number], string> = { x402: 'x402', mpp: 'MPP', l402: 'L402', other: 'other format' };
+const PAYMENT_PLATFORM_LABEL: Record<(typeof PAYMENT_PLATFORMS)[number] | 'other', string> = { vercel: 'Vercel', alpic: 'Alpic', supabase: 'Supabase', other: 'other platform' };
 
 const BASIS_LABEL: Record<Basis, string> = { fixed: 'Fixed sample (daily)', rotating: 'Rotating (every 3 days)', requested: 'On request (daily)' };
 
@@ -616,6 +698,7 @@ export function renderMonthly(d: MonthlyData): string {
     table(['error_type', 'Servers'], s.error_type.slice(0, 10).map((x) => [x.key, n(x.count)])),
     '',
     'The Scanner sends `initialize` and `tools/list` only. It never calls a tool and does not authenticate. A 401 or 403 is the status that was observed; it is not classified as success or failure.',
+
     '',
     table(
       ['Observed', 'Compared', 'Became reachable', 'Became unreachable', 'Unchanged'],
@@ -628,6 +711,27 @@ export function renderMonthly(d: MonthlyData): string {
     meta('status', d),
     '',
     meta('transitions', d),
+    '',
+    '### What the HTTP 402 answers said',
+    '',
+    `Servers whose last observed day returned HTTP 402: ${n(d.payment.servers_402)}.`,
+    '',
+    table(
+      ['What the 402 said', 'Servers'],
+      [
+        ...PAYMENT_PROTOCOLS.map((p) => {
+          const x = d.payment.terms[p];
+          return [`Payment terms stated: ${PAYMENT_PROTOCOL_LABEL[p]}`, n(x.servers) + (x.nonstandard ? ` (${n(x.nonstandard)} nonstandard)` : '')];
+        }),
+        ...(['vercel', 'alpic', 'supabase', 'other'] as const).map((p) => [`Hosting-platform limit, not a payment request: ${PAYMENT_PLATFORM_LABEL[p]}`, n(d.payment.platform[p])]),
+        ['402 without readable terms', n(d.payment.unreadable)],
+        ['Not read (402 recorded before 2026-11-12)', n(d.payment.not_read)],
+      ],
+    ),
+    '',
+    `Stage of the 402: ${n(d.payment.stage.initialize)} at \`initialize\`, ${n(d.payment.stage.tools_list)} at \`tools/list\`` + (d.payment.stage.unknown ? `, ${n(d.payment.stage.unknown)} not recorded.` : '.'),
+    '',
+    meta('payment', d),
     '',
     `### Fixed sample since ${d.trend.from}`,
     '',
