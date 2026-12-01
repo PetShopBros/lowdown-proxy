@@ -88,10 +88,13 @@ export function mdToHtml(md: string): string {
       const body: string[][] = [];
       while (i < lines.length && lines[i]!.trim().startsWith('|')) body.push(cells(lines[i++]!));
       i--;
+      // 오른쪽 정렬은 열 단위: 첫 열(이름 칸)은 늘 왼쪽, 나머지 열은 본문 칸이 모두 숫자일 때만 머리칸까지 오른쪽(2026-12-01).
       const num = (c: string) => /^[\d,.%\s()/–-]+$/.test(c) && /\d/.test(c);
+      const numCol = head.map((_, j) => j > 0 && body.length > 0 && body.every((r) => num(r[j] ?? '')));
+      const cls = (j: number) => (numCol[j] ? ' class="num"' : '');
       out.push(
-        `<div class="scroll"><table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>` +
-          body.map((r) => `<tr>${r.map((c) => `<td${num(c) ? ' class="num"' : ''}>${inline(c)}</td>`).join('')}</tr>`).join('') +
+        `<div class="scroll"><table><thead><tr>${head.map((c, j) => `<th${cls(j)}>${inline(c)}</th>`).join('')}</tr></thead><tbody>` +
+          body.map((r) => `<tr>${r.map((c, j) => `<td${cls(j)}>${inline(c)}</td>`).join('')}</tr>`).join('') +
           `</tbody></table></div>`,
       );
       continue;

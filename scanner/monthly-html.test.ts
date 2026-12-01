@@ -32,7 +32,7 @@ test('제목·인용·목록·표·기울임·주석', () => {
   assert.match(h, /<h2>1\. At a glance<\/h2>/);
   assert.match(h, /<!-- TODO: commentary -->/);
   assert.match(h, /<li>Answered <code>tools\/list<\/code> on their last observed day: 28,618<\/li>/);
-  assert.match(h, /<th>Observed<\/th><th>Servers<\/th><th>Coverage<\/th>/);
+  assert.match(h, /<th>Observed<\/th><th class="num">Servers<\/th><th>Coverage<\/th>/);
   assert.match(h, /<td class="num">9,942<\/td><td>median 27 of 27 days<\/td>/);
   assert.match(h, /<p class="muted"><em>Basis: a blocked_url row counts\./);
   assert.match(h, /<a href="https:\/\/github\.com\/PetShopBros\/lowdown-data">https:\/\/github\.com\/PetShopBros\/lowdown-data<\/a>/);
