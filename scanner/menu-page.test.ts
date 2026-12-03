@@ -84,6 +84,7 @@ test("30일: 최근 날부터, 빠진 날은 실패가 아님", () => {
 test("이스케이프: 원격 문자열·도구 이름", () => {
   const h = renderMenuPage(NAME, "tool-list", { status, message: 'x"><script>bad()</script>', scanner: { tools: { names: ["<img src=x>"], observed_at: "2026-12-03" } } })!;
   assert.ok(!h.includes("<script>bad"));
+  assert.match(h, /<h1>com\.grabbitapp\/grabblist: Tools it lists<\/h1>/);
   assert.ok(!h.includes("<img src=x>"));
   assert.match(h, /&lt;img src=x&gt;/);
 });
@@ -91,6 +92,9 @@ test("이스케이프: 원격 문자열·도구 이름", () => {
 test("모르는 메뉴·기록 없음은 null(404)", () => {
   assert.equal(renderMenuPage(NAME, "full", { status }), null);
   assert.equal(renderMenuPage(NAME, "history", { message: "no MCP Registry record found", registry: { listed: false } }), null);
+  // 실제 응답 모양(2026-12-03 배포 확인): Registry·Scanner 어디에도 없는 이름의 ?menu=history
+  assert.equal(renderMenuPage("io.github.nope/nothing-here", "history", { message: "No MCP Registry record found; not in the Lowdown Scanner sample.", scanner: { observed: false, note: "not in sample" } }), null);
+  assert.equal(renderMenuPage("io.github.nope/nothing-here", "packages", { message: "No MCP Registry record found.", packages: [] }), null);
 });
 
 test("점수처럼 읽히는 것 없음", () => {

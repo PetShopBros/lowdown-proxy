@@ -657,8 +657,12 @@ const MENU_SECTIONS: Record<string, Array<(j: Record<string, any>) => string>> =
 export function renderMenuPage(name: string, menu: string, j: Record<string, any>): string | null {
   const m = MENU_PAGES.find((x) => x.id === menu);
   if (!m) return null;
+  // 서버 기록 페이지와 같은 기준: 일일 점검 기록도 Registry 기록도 없으면 404 (메뉴 응답에는 registry 가 없을 수 있어 scanner 관찰·패키지 선언도 기록으로 본다)
   const reg = objOf(j.registry);
-  const hasRecord = objOf(j.status) || objOf(j.scanner) || objOf(j.payment) || Array.isArray(j.packages) || objOf(j.content_flags) || (reg && (reg.listed === true || reg.removed_at || reg.name));
+  const sc = objOf(j.scanner);
+  const inRegistry = reg && (reg.listed === true || reg.removed_at);
+  const observed = sc && sc.observed !== false;
+  const hasRecord = objOf(j.status) || inRegistry || observed || objOf(objOf(j.payment)?.observed) || (Array.isArray(j.packages) && j.packages.length > 0);
   if (!hasRecord) return null;
   const canonical = `${SITE}${pagePath(name)}`;
   const pageUrl = `${SITE}${menuPath(name, menu)}`;
@@ -667,7 +671,7 @@ export function renderMenuPage(name: string, menu: string, j: Record<string, any
   const lookup = `${base}?menu=${encodeURIComponent(menu)}`;
   const body = [
     `<p class="muted"><a href="${SITE}/servers">MCP servers observed by Lowdown</a> · <a href="${esc(pagePath(name))}">${esc(name)}</a></p>`,
-    `<h1>${esc(name)}: ${esc(m.title.toLowerCase())}</h1>`,
+    `<h1>${esc(name)}: ${esc(m.title)}</h1>`,
     menuNav(name, menu),
     message ? `<p class="lead">${esc(message)}</p>` : "",
     ...(MENU_SECTIONS[menu] ?? []).map((f) => f(j)),
