@@ -97,6 +97,19 @@ test("모르는 메뉴·기록 없음은 null(404)", () => {
   assert.equal(renderMenuPage("io.github.nope/nothing-here", "packages", { message: "No MCP Registry record found.", packages: [] }), null);
 });
 
+test("전체 응답으로 그린다: 패키지 없는 서버의 패키지 메뉴, 내용 표지는 definition_changes 에서", () => {
+  const full = {
+    message: "m", status, registry: { listed: true, name: NAME, changes_30d: [{ on: "2026-11-05", kind: "version", old: "2.1.0", new: "2.2.1" }] },
+    scanner: { definition_changes: { content_flags_checked: true, note: "Tool definitions changed on 1 of 29 compared days.", events: [{ day: "2026-11-05", kinds: ["schema_changed"], new_flags: [{ rule: "description_url" }] }] } },
+    source,
+  };
+  const p = renderMenuPage(NAME, "packages", full)!;
+  assert.match(p, /No npm or PyPI package is declared/);
+  const c = renderMenuPage(NAME, "change-watch", full)!;
+  assert.match(c, /2026-11-05<\/strong>: a tool description with a URL appeared/);
+  assert.match(c, /version 2\.1\.0 → 2\.2\.1/);
+});
+
 test("점수처럼 읽히는 것 없음", () => {
   const h = renderMenuPage(NAME, "install-check", { status, source })!;
   assert.ok(!/\bscore\b(?! or a judgment)|\bgrade\b|\brating\b|\bsafe\b(?! or unsafe)|✓|✗/i.test(h.replace(/not a score/g, "")));

@@ -604,7 +604,11 @@ function secToolChanges(j: Record<string, any>): string {
 }
 
 function secContentFlags(j: Record<string, any>): string {
-  const cf = objOf(j.content_flags);
+  // 전체 응답에서는 scanner.definition_changes 에서 꺼낸다(조회 API 의 content-flags 메뉴와 같은 규칙)
+  const dc = objOf(objOf(j.scanner)?.definition_changes);
+  const cf = objOf(j.content_flags) ?? (dc
+    ? { checked: dc.content_flags_checked ?? null, events: (Array.isArray(dc.events) ? dc.events : []).filter((e: any) => Array.isArray(e?.new_flags) && e.new_flags.length > 0) }
+    : null);
   if (!cf) return "";
   const h = `<h2>Hidden characters or new URLs in tool definitions</h2>`;
   if (cf.checked !== true) return `${h}<p>Not checked.</p>`;
@@ -657,13 +661,9 @@ const MENU_SECTIONS: Record<string, Array<(j: Record<string, any>) => string>> =
 export function renderMenuPage(name: string, menu: string, j: Record<string, any>): string | null {
   const m = MENU_PAGES.find((x) => x.id === menu);
   if (!m) return null;
-  // 서버 기록 페이지와 같은 기준: 일일 점검 기록도 Registry 기록도 없으면 404 (메뉴 응답에는 registry 가 없을 수 있어 scanner 관찰·패키지 선언도 기록으로 본다)
+  // 서버 기록 페이지와 같은 기준(전체 응답): 일일 점검 기록도 Registry 기록도 없으면 404
   const reg = objOf(j.registry);
-  const sc = objOf(j.scanner);
-  const inRegistry = reg && (reg.listed === true || reg.removed_at);
-  const observed = sc && sc.observed !== false;
-  const hasRecord = objOf(j.status) || inRegistry || observed || objOf(objOf(j.payment)?.observed) || (Array.isArray(j.packages) && j.packages.length > 0);
-  if (!hasRecord) return null;
+  if (!objOf(j.status) && !(reg && (reg.listed === true || reg.removed_at))) return null;
   const canonical = `${SITE}${pagePath(name)}`;
   const pageUrl = `${SITE}${menuPath(name, menu)}`;
   const message = typeof j.message === "string" ? j.message : "";
@@ -1200,8 +1200,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const host = header(req, "host", 200) ?? "lowdown-proxy.vercel.app";
     let r: Response;
     try {
-      // nc=1(실사용·검색 봇) 이면 안쪽 API 조회도 캐시를 건너뛰게 넘긴다. 메뉴 페이지는 같은 API 의 ?menu= 응답을 쓴다(조회 기록에 메뉴가 남는다).
-      r = await fetch(`https://${host}/api/reputation/mcp:${name}?ref=page${menu ? `&menu=${encodeURIComponent(menu)}` : ""}${req.query.nc === "1" ? "&nc=1" : ""}`, {
+      // nc=1(실사용·검색 봇) 이면 안쪽 API 조회도 캐시를 건너뛰게 넘긴다.
+      // 메뉴 페이지도 전체 응답을 쓴다: ?menu= 응답에는 status·registry 가 빠질 수 있어 서버가 있는지 판단할 수 없음(12/3 배포 확인).
+      //   어떤 메뉴를 열었는지는 방문 기록 경로(?menu=)에 남는다.
+      r = await fetch(`https://${host}/api/reputation/mcp:${name}?ref=page${req.query.nc === "1" ? "&nc=1" : ""}`, {
         headers: { "user-agent": ua ?? "", accept: "application/json" },
         signal: AbortSignal.timeout(9000),
       });
