@@ -1174,7 +1174,13 @@ export function checkFacts(j: Record<string, any>): string[] {
       if (y?.project_status && y.project_status !== "active") return `${p.name}: ${y.project_status}`;
       return null;
     }).filter(Boolean);
-    out.push(marks.length ? `Packages: ${marks.slice(0, 3).join("; ")}` : `${pk.length} declared package${pk.length === 1 ? "" : "s"}, none marked deprecated, yanked or 404`);
+    // 확인한 것(npm·PyPI 에서 found/not_found)과 확인하지 않은 것(oci 등, 아직 미확인)을 나눠 센다 — 확인 안 한 것을 "표시 없음"으로 세지 않게
+    const checked = pk.filter((p) => ["found", "not_found"].includes(objOf(p.npm)?.status) || ["found", "not_found"].includes(objOf(p.pypi)?.status)).length;
+    const unchecked = pk.length - checked;
+    const tail = unchecked ? `; ${unchecked} not checked by Lowdown` : "";
+    if (marks.length) out.push(`Packages: ${marks.slice(0, 3).join("; ")}${tail}`);
+    else if (checked) out.push(`${checked} declared package${checked === 1 ? "" : "s"} checked, none marked deprecated, yanked or 404${tail}`);
+    else out.push(`${pk.length} declared package${pk.length === 1 ? "" : "s"}, not checked by Lowdown (only npm and PyPI are checked)`);
   }
   const since = objOf(objOf(objOf(j.scanner)?.declared_vs_observed)?.since);
   const v = objOf(since?.version);

@@ -66,6 +66,15 @@ test("checkFacts: 사실 문장만, 점수·판정 없음", () => {
   assert.ok(!f.join(" ").match(/score|safe|risk|grade|✓|✗/i));
 });
 
+test("checkFacts: 확인하지 않은 패키지 종류(oci 등)는 '표시 없음'으로 세지 않음", () => {
+  const oci = checkFacts({ status: full.status, packages: [{ registry: "oci", name: "ghcr.io/x/y:1", npm: null, note: "Not checked by Lowdown" }] });
+  assert.ok(oci.includes("1 declared package, not checked by Lowdown (only npm and PyPI are checked)"));
+  const mixed = checkFacts({ status: full.status, packages: [{ registry: "npm", name: "a", npm: { status: "found" } }, { registry: "oci", name: "b", npm: null }] });
+  assert.ok(mixed.includes("1 declared package checked, none marked deprecated, yanked or 404; 1 not checked by Lowdown"));
+  const notyet = checkFacts({ status: full.status, packages: [{ registry: "npm", name: "a", npm: { status: "not_checked" } }] });
+  assert.ok(notyet.includes("1 declared package, not checked by Lowdown (only npm and PyPI are checked)"));
+});
+
 test("renderCheck: 입력 순서, 개요·설치 전 점검 링크, 기록 없음, 형식 오류, 못 불러옴, noindex·canonical /check", () => {
   const plan = planCheck("com.grabbitapp/grabblist\nio.github.nope/none\n<bad>\nio.github.slow/one\ncom.grabbitapp/grabblist");
   const results: CheckResult[] = [
