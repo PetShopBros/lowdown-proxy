@@ -1144,6 +1144,104 @@ export function checkForm(value = ""): string {
   );
 }
 
+// ── 설정 파일 붙여넣기 (2026-12-03, 이반 승인 B-1) ────────────────────────────
+// 설정 파일은 브라우저 안에서만 읽는다. 붙여넣는 칸에는 name 속성이 없어 양식 제출에 실리지 않는다.
+// 읽는 것: 서버 항목의 command·args 중 패키지 이름 한 개, url 이 있다는 사실. env·headers·인자의 다른 값은 읽지 않고 보내지 않는다.
+// 결과(패키지·이름 목록)는 위의 입력칸(s)에 채워 넣고, 사용자가 확인한 뒤 Check 를 누르면 그 목록만 GET 으로 간다.
+// 같은 코드를 테스트가 문자열 그대로 평가한다(scanner/check-page.test.ts) — 브라우저에서 도는 코드와 시험한 코드가 같다.
+export const CONFIG_PARSER_JS = String.raw`function lowdownExtract(text) {
+  var out = [], skipped = [], seen = {};
+  var data;
+  try { data = JSON.parse(text); } catch (e) { return { error: "not_json", ids: [], skipped: [] }; }
+  var groups = [];
+  (function walk(o, depth) {
+    if (!o || typeof o !== "object" || depth > 6) return;
+    for (var k in o) {
+      if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+      var v = o[k];
+      if ((k === "mcpServers" || k === "servers" || k === "context_servers" || k === "mcp_servers") && v && typeof v === "object" && !Array.isArray(v)) groups.push(v);
+      else if (v && typeof v === "object") walk(v, depth + 1);
+    }
+  })(data, 0);
+  function add(id) { var key = id.toLowerCase(); if (!seen[key]) { seen[key] = 1; out.push(id); } }
+  function pkgAfter(args, from) {
+    for (var i = from; i < args.length; i++) {
+      var a = args[i];
+      if (typeof a !== "string") return null;
+      if (a === "--package" || a === "-p" || a === "--from") { if (typeof args[i + 1] === "string") return args[i + 1]; return null; }
+      if (a.charAt(0) === "-") continue;
+      return a;
+    }
+    return null;
+  }
+  function npmName(s) {
+    if (!s) return null;
+    var m = /^(@[A-Za-z0-9._~-]+\/[A-Za-z0-9._~-]+|[A-Za-z0-9._~-]+)(@[^\/]*)?$/.exec(s);
+    return m ? m[1] : null;
+  }
+  function pypiName(s) {
+    if (!s) return null;
+    var m = /^([A-Za-z0-9._-]+)(\[[^\]]*\])?([=<>!~@].*)?$/.exec(s);
+    return m ? m[1] : null;
+  }
+  for (var g = 0; g < groups.length; g++) {
+    for (var name in groups[g]) {
+      if (!Object.prototype.hasOwnProperty.call(groups[g], name)) continue;
+      var s = groups[g][name];
+      if (!s || typeof s !== "object") continue;
+      var label = String(name).slice(0, 80);
+      var cmd = typeof s.command === "string" ? s.command.split(/[\\\/]/).pop().replace(/\.(cmd|exe)$/i, "").toLowerCase() : "";
+      var args = Array.isArray(s.args) ? s.args : [];
+      var id = null;
+      if (cmd === "npx" || cmd === "bunx") id = npmName(pkgAfter(args, 0));
+      else if ((cmd === "pnpm" || cmd === "yarn") && args[0] === "dlx") id = npmName(pkgAfter(args, 1));
+      else if ((cmd === "pnpm" || cmd === "npm") && args[0] === "exec") id = npmName(pkgAfter(args, 1));
+      else if (cmd === "uvx") { var p = pkgAfter(args, 0); id = pypiName(p); if (id) id = "pypi:" + id; }
+      else if (cmd === "uv" && args[0] === "tool" && args[1] === "run") { var p2 = pkgAfter(args, 2); id = pypiName(p2); if (id) id = "pypi:" + id; }
+      else if (cmd === "pipx" && args[0] === "run") { var p3 = pkgAfter(args, 1); id = pypiName(p3); if (id) id = "pypi:" + id; }
+      if (id && id.charAt(0) !== "@" && id.indexOf(":") < 0) id = "npm:" + id;
+      if (id) { add(id); continue; }
+      if (typeof s.url === "string" || typeof s.serverUrl === "string" || typeof s.httpUrl === "string") skipped.push({ name: label, reason: "remote URL (not looked up by address)" });
+      else if (cmd === "docker" || cmd === "podman") skipped.push({ name: label, reason: "container image (not looked up)" });
+      else skipped.push({ name: label, reason: cmd ? "local command (" + cmd.slice(0, 20) + ")" : "no command" });
+    }
+  }
+  if (!groups.length) return { error: "no_servers", ids: [], skipped: [] };
+  return { ids: out.slice(0, 25), more: Math.max(0, out.length - 25), skipped: skipped.slice(0, 50) };
+}`;
+
+// 붙여넣기 칸 + 화면 연결. 결과는 #s 에 채우고, 무엇을 보내는지·건너뛴 것을 바로 아래에 보여 준다. 자동 제출하지 않는다.
+const CONFIG_UI_JS = String.raw`(function () {
+  var box = document.getElementById("cfg"), btn = document.getElementById("cfg-go"), msg = document.getElementById("cfg-msg"), s = document.getElementById("s");
+  if (!box || !btn || !msg || !s) return;
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  btn.addEventListener("click", function () {
+    var r = lowdownExtract(box.value);
+    box.value = "";
+    if (r.error === "not_json") { msg.innerHTML = "That is not valid JSON. Paste the whole file, or type names in the box above."; return; }
+    if (r.error === "no_servers") { msg.innerHTML = "No mcpServers or servers section was found."; return; }
+    s.value = r.ids.join("\n");
+    var html = r.ids.length ? "<p>These " + r.ids.length + " names were put in the box above. Only they are sent when you press Check:</p><ul>" + r.ids.map(function (x) { return "<li><code>" + esc(x) + "</code></li>"; }).join("") + "</ul>" : "<p>No npm or PyPI package was found in the file.</p>";
+    if (r.more) html += "<p>" + r.more + " more were left out (up to 25).</p>";
+    if (r.skipped.length) html += "<p>Not looked up:</p><ul>" + r.skipped.map(function (x) { return "<li>" + esc(x.name) + ": " + esc(x.reason) + "</li>"; }).join("") + "</ul>";
+    msg.innerHTML = html;
+    s.focus();
+  });
+})();`;
+
+export function configPasteBlock(): string {
+  return (
+    `<details style="margin:.8em 0"><summary><strong>Or paste an MCP config file</strong> (Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and similar JSON files)</summary>` +
+    `<textarea id="cfg" rows="8" autocomplete="off" spellcheck="false" style="display:block;width:100%;box-sizing:border-box;font:inherit;font-size:.85rem;margin:.4em 0;padding:.5em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)" placeholder='{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem"]}}}'></textarea>` +
+    `<p class="muted"><strong>The file is read in your browser and is not sent to Lowdown.</strong> Only the npm and PyPI package names it finds are put in the box above, where you can see and edit them before pressing Check. ` +
+    `API keys, environment variables, headers, URLs and other arguments in the file are not read, sent or stored. The paste box is cleared after reading. Without JavaScript this box does nothing; type names above instead.</p>` +
+    `<div class="search" style="margin-top:0"><button type="button" id="cfg-go">Read names from the file</button></div>` +
+    `<div id="cfg-msg" class="muted" aria-live="polite"></div>` +
+    `</details>` +
+    `<script id="cfg-parse">${CONFIG_PARSER_JS}\n${CONFIG_UI_JS}</script>`
+  );
+}
+
 const NO_RECORD_CHECK = "No record: Lowdown has no recorded observation of this server. This does not mean it is safe or unsafe.";
 
 /** 조회 API 전체 응답 하나 → 사실 몇 줄(판정 없음) */
@@ -1218,6 +1316,7 @@ export function renderCheck(plan: CheckPlan, results: CheckResult[], rawInput: s
   const parts: string[] = [`<p class="muted"><a href="/">Lowdown</a> · <a href="/servers">All observed servers</a></p>`, `<h1>Check several MCP servers at once</h1>`];
   parts.push(`<p>Paste the MCP servers you use or plan to install. Each one gets Lowdown's recorded facts with dates: the latest daily check, tool definition changes, payment asked when connecting, declared packages and Registry declarations. No scores and no ranking.</p>`);
   parts.push(checkForm(plan.empty ? rawInput.slice(0, CHECK_INPUT_MAX) : plan.items.map((i) => i.input).join("\n")));
+  parts.push(configPasteBlock());
   if (!plan.empty) {
     const notes: string[] = [];
     if (plan.duplicates) notes.push(`${plan.duplicates} repeated name${plan.duplicates === 1 ? " was" : "s were"} shown once`);

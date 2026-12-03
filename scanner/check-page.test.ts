@@ -96,7 +96,8 @@ test("renderCheck: 입력 순서, 개요·설치 전 점검 링크, 기록 없�
   assert.match(h, /1 repeated name was shown once/);
   assert.match(h, /Results \(4\)/);
   assert.match(h, /class="pick">https:\/\/lowdown-proxy\.vercel\.app\/check\?s=com\.grabbitapp%2Fgrabblist%0A/);
-  assert.ok(!/<script(?![^>]*type="application\/(ld\+)?json")/.test(h));
+  // 실행 스크립트는 설정 파일 읽기 하나뿐(id=cfg-parse)
+  assert.deepEqual([...h.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script id="cfg-parse">']);
 });
 
 test("renderCheck: 후보가 여럿이면 이름 링크, 빈 입력은 양식만", () => {
@@ -147,4 +148,52 @@ test("핸들러: 이름마다 기존 조회 API(ref=page), 25개 상한, 6시간
   } finally {
     globalThis.fetch = orig;
   }
+});
+
+// ── 설정 파일 읽기(B-1): 브라우저에서 도는 문자열을 그대로 평가해 시험 ──
+import { CONFIG_PARSER_JS, configPasteBlock } from "../api/page.ts";
+const extract = new Function(`${CONFIG_PARSER_JS}; return lowdownExtract;`)() as (t: string) => { ids: string[]; skipped: { name: string; reason: string }[]; more?: number; error?: string };
+
+test("설정 파일: Claude Desktop·Cursor 형식(mcpServers) — npx·uvx·버전 제거·플래그 건너뜀", () => {
+  const r = extract(JSON.stringify({
+    mcpServers: {
+      fs: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem@2025.1.0", "/Users/me/secret-dir"] },
+      fetch: { command: "uvx", args: ["mcp-server-fetch==0.6.2"] },
+      brave: { command: "npx", args: ["--yes", "brave-search-mcp@latest"], env: { BRAVE_API_KEY: "sk-SECRET-123" } },
+      remote: { url: "https://mcp.example.com/mcp?token=SECRET", headers: { Authorization: "Bearer SECRET" } },
+      dock: { command: "docker", args: ["run", "-i", "--rm", "-e", "GITHUB_TOKEN=SECRET", "ghcr.io/github/github-mcp-server"] },
+      local: { command: "C:\\tools\\node.exe", args: ["C:\\code\\my-server\\index.js"] },
+    },
+  }));
+  assert.deepEqual(r.ids, ["@modelcontextprotocol/server-filesystem", "pypi:mcp-server-fetch", "npm:brave-search-mcp"]);
+  assert.deepEqual(r.skipped.map((x) => x.reason.split(" (")[0]), ["remote URL", "container image", "local command"]);
+  // 비밀값·경로·URL 은 결과 어디에도 없다
+  const all = JSON.stringify(r);
+  for (const secret of ["SECRET", "secret-dir", "mcp.example.com", "sk-", "Bearer", "my-server"]) assert.ok(!all.includes(secret), secret);
+});
+
+test("설정 파일: VS Code(servers, mcp.servers)·Claude Code(projects 안 mcpServers)·pnpm dlx·uv tool run·--from", () => {
+  assert.deepEqual(extract(JSON.stringify({ servers: { a: { type: "stdio", command: "pnpm", args: ["dlx", "@x/y"] } } })).ids, ["@x/y"]);
+  assert.deepEqual(extract(JSON.stringify({ mcp: { servers: { a: { command: "uv", args: ["tool", "run", "some-pkg[extra]>=1"] } } } })).ids, ["pypi:some-pkg"]);
+  assert.deepEqual(extract(JSON.stringify({ projects: { "/p": { mcpServers: { a: { command: "uvx", args: ["--from", "git-pkg", "cmd"] } } } } })).ids, ["pypi:git-pkg"]);
+  assert.deepEqual(extract(JSON.stringify({ mcpServers: { a: { command: "npx", args: ["-y", "a"] }, b: { command: "npx", args: ["-y", "A@1"] } } })).ids, ["npm:a"]);
+});
+
+test("설정 파일: JSON 아님·서버 칸 없음·25개 상한", () => {
+  assert.equal(extract("not json").error, "not_json");
+  assert.equal(extract("{}").error, "no_servers");
+  const many: Record<string, unknown> = {};
+  for (let i = 0; i < 30; i++) many[`s${i}`] = { command: "npx", args: [`pkg-${i}`] };
+  const r = extract(JSON.stringify({ mcpServers: many }));
+  assert.equal(r.ids.length, 25);
+  assert.equal(r.more, 5);
+});
+
+test("설정 파일 칸: name 속성 없음(양식에 실리지 않음), 보안 안내가 바로 아래", () => {
+  const b = configPasteBlock();
+  const ta = b.match(/<textarea id="cfg"[^>]*>/)![0];
+  assert.ok(!/\sname=/.test(ta), "붙여넣기 칸은 제출되지 않는다");
+  assert.ok(b.indexOf("is not sent to Lowdown") > b.indexOf('id="cfg"'));
+  assert.match(b, /API keys, environment variables, headers, URLs and other arguments in the file are not read, sent or stored/);
+  assert.ok(!b.includes("fetch(") && !b.includes("XMLHttpRequest") && !b.includes("sendBeacon"), "스크립트가 따로 보내지 않는다");
 });
