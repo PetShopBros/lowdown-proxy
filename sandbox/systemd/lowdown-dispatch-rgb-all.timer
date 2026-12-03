@@ -1,0 +1,11 @@
+[Unit]
+Description=Lowdown: start lowdown-rgb observe (all targets) at 11:41 KST (02:41 UTC)
+
+[Timer]
+OnCalendar=*-*-* 02:41:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=lowdown-dispatch@rgb-all.service
+
+[Install]
+WantedBy=timers.target

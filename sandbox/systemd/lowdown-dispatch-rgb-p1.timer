@@ -1,0 +1,11 @@
+[Unit]
+Description=Lowdown: start lowdown-rgb observe (P1) at 08:41, 14:41, 20:41 UTC
+
+[Timer]
+OnCalendar=*-*-* 08,14,20:41:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=lowdown-dispatch@rgb-p1.service
+
+[Install]
+WantedBy=timers.target

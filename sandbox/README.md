@@ -107,9 +107,12 @@ GitHub's scheduled runs (`schedule`) can start hours late or be dropped under lo
 | `lowdown-dispatch-pypi.timer` | `pypi.yml` | 20:37 UTC (05:37 KST) |
 | `lowdown-dispatch-smoke.timer` | `smoke.yml` | 03:07 UTC (12:07 KST) |
 | `lowdown-dispatch-ops-summary.timer` | `ops-summary.yml` | 03:37 UTC (12:37 KST) |
+| `lowdown-dispatch-skills-collect.timer` | `PetShopBros/lowdown-skills` `collect.yml` | 05:37 UTC (14:37 KST) |
+| `lowdown-dispatch-rgb-all.timer` | `PetShopBros/lowdown-rgb` `observe.yml` (scope all) | 02:41 UTC (11:41 KST) |
+| `lowdown-dispatch-rgb-p1.timer` | `PetShopBros/lowdown-rgb` `observe.yml` (scope P1) | 08:41, 14:41, 20:41 UTC |
 
 - The workflows keep their own schedules as a backup. A scheduled run does nothing when the day's work is already done (`scanner`: today's observations exist; `npm`/`pypi`/`smoke`/`ops-summary`: a `daily (dispatch)` run succeeded in the last 20 hours). If this server is down, the schedule runs as before.
-- Token: a fine-grained token with access to this repository only and **Actions: Read and write**, in `/etc/lowdown/dispatch.env` (root, 600). It is read by systemd and used only by `dispatch.sh`, which runs as a temporary user; it never enters a container.
+- Tokens: one fine-grained token per repository, each with access to that repository only and **Actions: Read and write** (`GITHUB_DISPATCH_TOKEN` for this repository, `GITHUB_DISPATCH_TOKEN_SKILLS` for lowdown-skills, `GITHUB_DISPATCH_TOKEN_RGB` for lowdown-rgb), in `/etc/lowdown/dispatch.env` (root, 600). `dispatch.sh` uses only the token that matches the name it was given. It is read by systemd and used only by `dispatch.sh`, which runs as a temporary user; it never enters a container.
 - Missed times are not caught up after a reboot (`Persistent=false`); the backup schedule covers that day.
 - `sandbox-watchdog.yml` checks that each `daily (dispatch)` run was created within 5 minutes before to 60 minutes after its time, and opens an issue otherwise. It stays on GitHub's schedule only (independent of this server), twice a day since a whole scheduled day was dropped on 2026-12-02.
 
