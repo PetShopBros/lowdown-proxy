@@ -13,6 +13,11 @@ export const SITE = "https://lowdown-proxy.vercel.app";
 // 대량 사용 안내 (2026-10-30): 전체가 필요한 수집기는 페이지를 하나씩 열지 말고 하루치 파일로 → Vercel 사용량과 무관.
 // Link 헤더 값은 api/reputation/[target].ts 의 BULK_DATA_LINK 와 같아야 한다(그 모듈을 불러오면 함수가 커져서 복사해 둔다).
 export const BULK_DATA_LINK = '<https://github.com/PetShopBros/lowdown-data>; rel="related"; title="Daily dataset for bulk use (CC BY 4.0)"';
+// 진입 경로 (2026-12-03, C): 홈·/servers·서버 페이지에서 /check 로. 링크만, 스크립트 없음.
+const CHECK_LINE = `<p><strong>Several servers, or an MCP config file?</strong> <a href="/check">Check them on one page</a>: recorded facts for up to 25 servers, in your order.</p>`;
+export const checkServerLine = (name: string) =>
+  `<p class="muted"><a href="${esc(checkUrl([name]))}">Check this server together with others</a> on one page.</p>`;
+
 const BULK_LINE =
   `<p><strong>All servers at once:</strong> download the daily files instead of opening every page or calling the API once per server (CC BY 4.0, updated daily): ` +
   `<a href="https://petshopbros.github.io/lowdown-data/days/latest.json">latest day (JSON)</a> · ` +
@@ -328,7 +333,7 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   parts.push(`<h1>${esc(name)} MCP server: daily status and tool changes</h1>`);
   parts.push(`<p class="lead">${esc(message)}</p>`);
   // 메뉴 줄 (2026-12-03): 같은 기록을 질문별로 나눈 페이지(?menu=). 링크라서 자바스크립트 없이 사람·AI 모두 따라간다.
-  if (st) parts.push(menuNav(name, null));
+  if (st) parts.push(menuNav(name, null), checkServerLine(name));
   const lookupTop = typeof j.source?.lookup === "string" && j.source.lookup.startsWith(SITE) ? j.source.lookup : `${SITE}/api/reputation/mcp:${name}`;
   parts.push(
     `<p class="muted">Lowdown observes this server daily, so this record changes from day to day. A copy older than 1 day may be outdated. ` +
@@ -1001,10 +1006,11 @@ export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?
         ? `<h1>Lowdown</h1><p class="lead">Lowdown records, once a day, what MCP Registry servers actually do: whether they answer initialize and tools/list, whether they require authentication, and when their tool definitions change. Recorded facts with dates, not scores.</p>` +
           `<p>Look up one server: <code>GET ${SITE}/api/reputation/mcp:{namespace}/{name}</code> · <a href="${SITE}/llms.txt">llms.txt</a> · <a href="${SITE}/openapi.json">OpenAPI</a> · <a href="https://github.com/PetShopBros/lowdown-data">daily dataset (CC BY 4.0)</a> · <a href="https://github.com/PetShopBros/lowdown-proxy">source</a></p>` +
           searchForm() +
+          CHECK_LINE +
           BULK_LINE +
           (opts.statusHtml ?? "") +
           `<h2>Observed servers</h2>`
-        : `<h1>MCP servers observed by Lowdown</h1>` + searchForm() + BULK_LINE) +
+        : `<h1>MCP servers observed by Lowdown</h1>` + searchForm() + CHECK_LINE + BULK_LINE) +
       `<p class="lead">${esc(items.length)} MCP Registry servers with a recorded daily check. Each page states whether the server answered initialize and tools/list, whether it required authentication, and how its tool definitions changed, with dates.</p>` +
       `<p class="muted">Recorded facts from one network location, not scores. <a href="${SITE}/llms.txt">llms.txt</a> · <a href="https://github.com/PetShopBros/lowdown-data">dataset</a></p>` +
       `<ul>${items.join("")}</ul>`,

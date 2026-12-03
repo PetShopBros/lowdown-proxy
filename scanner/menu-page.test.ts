@@ -114,3 +114,17 @@ test("점수처럼 읽히는 것 없음", () => {
   const h = renderMenuPage(NAME, "install-check", { status, source })!;
   assert.ok(!/\bscore\b(?! or a judgment)|\bgrade\b|\brating\b|\bsafe\b(?! or unsafe)|✓|✗/i.test(h.replace(/not a score/g, "")));
 });
+
+test("진입 경로(C): 서버 페이지 → 이 서버가 채워진 /check, 홈·/servers → /check", async () => {
+  const { checkServerLine, renderIndex } = await import("../api/page.ts");
+  assert.match(checkServerLine(NAME), /href="\/check\?s=com\.grabbitapp%2Fgrabblist"/);
+  const withSt = renderServerPage(NAME, { message: "m", status, source })!.html;
+  assert.ok(withSt.includes('/check?s=com.grabbitapp%2Fgrabblist'));
+  const noSt = renderServerPage(NAME, { message: "m", registry: { listed: true, name: NAME } })!.html;
+  assert.ok(!noSt.includes("/check?s="));
+  for (const home of [true, false]) {
+    const h = renderIndex([], { home });
+    assert.ok(h.includes('<a href="/check">Check them on one page</a>'));
+    assert.ok(!/<script(?![^>]*type="application\/(ld\+)?json")/.test(h));
+  }
+});
