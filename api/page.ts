@@ -87,6 +87,7 @@ th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid var(--line);ve
 .search button{font:inherit;padding:.4em 1em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--link);cursor:pointer}
 .menu{display:flex;flex-wrap:wrap;gap:.3em .9em;margin:.6em 0 1em;padding:.5em 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:.92rem}
 .menu a[aria-current]{color:var(--fg);font-weight:600;text-decoration:none}
+.chk{border-bottom:1px solid var(--line);padding:.5em 0}.chk p{margin:.2em 0}.chk ul{margin:.2em 0;font-size:.92rem}
 .pick{display:block;user-select:all;-webkit-user-select:all;border:1px solid var(--line);border-radius:6px;padding:.5em .7em;margin:.3em 0 .8em;font-size:.88rem;word-break:break-all}`;
 
 function shell(o: { title: string; description: string; canonical: string; noindex: boolean; body: string; feed?: string }): string {
@@ -1085,6 +1086,156 @@ export function renderSearch(input: string, plan: SearchPlan, found: { total: nu
   });
 }
 
+// ── 여러 서버 한 번에 점검: /check (2026-12-03, 이반 승인 B-2) ───────────────────
+// GET /check?s=<줄마다 이름 하나> → 이름마다 기존 조회 API(전체 응답)를 불러 한 덩어리씩. 새 판정·정렬 없음(입력 순서 그대로).
+// 서버 측에서도 최대 CHECK_MAX 개, 입력 CHECK_INPUT_MAX 자. 같은 이름은 처음 한 번만(대소문자 무시) 보여 주고 몇 개 겹쳤는지 적는다.
+// noindex, canonical 은 /check 자체(여러 서버를 담은 페이지를 한 서버로 묶지 않음).
+export const CHECK_MAX = 25;
+export const CHECK_INPUT_MAX = 4000;
+const CHECK_TOKEN = /^[A-Za-z0-9@._~:\/-]{1,214}$/;
+
+export type CheckItem = { input: string; target: string | null };
+export type CheckPlan = { items: CheckItem[]; duplicates: number; over: number; truncated: boolean; empty: boolean };
+
+/** 입력 한 개 → 조회 API 대상. 형식이 안 맞으면 null(조회하지 않음). */
+export function checkTarget(raw: string): string | null {
+  const t = raw.trim();
+  if (!CHECK_TOKEN.test(t)) return null;
+  if (/^(mcp|npm|pypi):/.test(t)) {
+    const rest = t.slice(t.indexOf(":") + 1);
+    if (!rest) return null;
+    if (t.startsWith("mcp:")) return NAME_RE.test(rest) ? t : null;
+    return /^[@A-Za-z0-9._~\/-]{1,214}$/.test(rest) ? t : null;
+  }
+  if (t.startsWith("@")) return /^@[A-Za-z0-9._~-]+\/[A-Za-z0-9._~-]+$/.test(t) ? `npm:${t}` : null; // npm 범위 패키지
+  if (t.includes("/")) return NAME_RE.test(t) ? `mcp:${t}` : null; // Registry 이름 ns/name
+  return t.length >= 2 && !t.includes(":") ? t : null; // 짧은 이름: API 가 Registry·관측 이름에서 찾는다(여럿이면 후보)
+}
+
+/** ?s= (문자열 또는 배열) → 점검 목록 */
+export function planCheck(raw: unknown): CheckPlan {
+  const joined = (Array.isArray(raw) ? raw.filter((x) => typeof x === "string").join("\n") : typeof raw === "string" ? raw : "");
+  const truncated = joined.length > CHECK_INPUT_MAX;
+  const tokens = joined.slice(0, CHECK_INPUT_MAX).split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  const seen = new Set<string>();
+  const items: CheckItem[] = [];
+  let duplicates = 0;
+  let over = 0;
+  for (const input of tokens) {
+    const target = checkTarget(input);
+    const key = (target ?? input).toLowerCase();
+    if (seen.has(key)) { duplicates++; continue; }
+    seen.add(key);
+    if (items.length >= CHECK_MAX) { over++; continue; }
+    items.push({ input: input.slice(0, 214), target });
+  }
+  return { items, duplicates, over, truncated, empty: items.length === 0 };
+}
+
+export const checkUrl = (inputs: string[]) => `/check?s=${encodeURIComponent(inputs.join("\n"))}`;
+
+export function checkForm(value = ""): string {
+  return (
+    `<form action="/check" method="get">` +
+    `<label for="s"><strong>MCP servers</strong>: one per line. A Registry name (<code>io.github.user/server</code>), an npm package (<code>@scope/package</code> or <code>npm:name</code>), a PyPI package (<code>pypi:name</code>), or a short name.</label>` +
+    `<textarea id="s" name="s" rows="8" style="display:block;width:100%;box-sizing:border-box;font:inherit;font-size:.9rem;margin:.4em 0;padding:.5em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)">${esc(value)}</textarea>` +
+    `<div class="search" style="margin-top:0"><button type="submit">Check</button><span class="muted">Up to ${CHECK_MAX} servers. Results keep your order.</span></div>` +
+    `</form>`
+  );
+}
+
+const NO_RECORD_CHECK = "No record: Lowdown has no recorded observation of this server. This does not mean it is safe or unsafe.";
+
+/** 조회 API 전체 응답 하나 → 사실 몇 줄(판정 없음) */
+export function checkFacts(j: Record<string, any>): string[] {
+  const out: string[] = [];
+  const st = objOf(j.status);
+  if (st) {
+    const c = objOf(st.checks_30d) ?? {};
+    out.push(`Latest check ${day(st.latest_check) ?? "?"}: ${STATE_TEXT[st.state] ?? "checked"}${st.stale ? " (not a current status)" : ""}; answered on ${int(c.answered) ?? 0} of ${int(c.observed) ?? 0} observed days in 30`);
+  } else {
+    out.push("No daily check recorded");
+  }
+  const dc = objOf(objOf(j.scanner)?.definition_changes);
+  if (dc && day(dc.last_change)) out.push(`Tool definitions last changed ${day(dc.last_change)}`);
+  else if (dc && int(dc.compared_days)) out.push(`Tool definitions unchanged in ${int(dc.compared_days)} compared days`);
+  const flagged = (Array.isArray(dc?.events) ? dc!.events : []).filter((e: any) => Array.isArray(e?.new_flags) && e.new_flags.length > 0);
+  if (flagged.length) out.push(`A URL or hidden characters appeared in a tool definition on ${flagged.map((e: any) => day(e.day)).filter(Boolean).slice(0, 3).join(", ")}`);
+  const ob = objOf(objOf(j.payment)?.observed);
+  if (ob) out.push(ob.payment_required === true ? `Answered with HTTP 402 payment terms on ${day(ob.latest_check)}` : `No HTTP 402 on ${day(ob.latest_check)}`);
+  const pk: any[] = Array.isArray(j.packages) ? j.packages : [];
+  if (pk.length) {
+    const marks = pk.map((p) => {
+      const n = objOf(p.npm);
+      const y = objOf(p.pypi);
+      if (n?.status === "not_found" || y?.status === "not_found") return `${p.name}: 404`;
+      if (n?.latest_deprecated === true) return `${p.name}: latest deprecated`;
+      if (y?.latest_yanked === true) return `${p.name}: latest yanked`;
+      if (y?.project_status && y.project_status !== "active") return `${p.name}: ${y.project_status}`;
+      return null;
+    }).filter(Boolean);
+    out.push(marks.length ? `Packages: ${marks.slice(0, 3).join("; ")}` : `${pk.length} declared package${pk.length === 1 ? "" : "s"}, none marked deprecated, yanked or 404`);
+  }
+  const since = objOf(objOf(objOf(j.scanner)?.declared_vs_observed)?.since);
+  const v = objOf(since?.version);
+  const h = objOf(since?.hosts);
+  if (v && typeof v.match === "boolean") out.push(`Registry version ${v.match ? "matches" : "differs from"} the version the server sent`);
+  if (h && typeof h.match === "boolean") out.push(`Observed hosts ${h.match ? "match" : "differ from"} the Registry`);
+  return out;
+}
+
+export type CheckResult = { item: CheckItem; status: "ok" | "none" | "invalid" | "unavailable"; json?: Record<string, any> };
+
+function checkBlock(r: CheckResult): string {
+  const input = `<strong>${esc(r.item.input)}</strong>`;
+  if (r.status === "invalid") return `<div class="chk"><p>${input}</p><p class="muted">Not a name Lowdown can look up (use a Registry name, an npm or PyPI package, or a short name).</p></div>`;
+  if (r.status === "unavailable") return `<div class="chk"><p>${input}</p><p class="muted">Could not be loaded just now. Reload the page to try again.</p></div>`;
+  const j = r.json ?? {};
+  const resolved = typeof j.resolved_target === "string" && j.resolved_target.startsWith("mcp:") ? j.resolved_target.slice(4) : null;
+  const name = resolved && NAME_RE.test(resolved) ? resolved : null;
+  const reg = objOf(j.registry);
+  const hasPage = name && (objOf(j.status) || (reg && (reg.listed === true || reg.removed_at)));
+  const cands = [...(Array.isArray(j.registry_candidates) ? j.registry_candidates : []), ...(Array.isArray(j.scanner_candidates) ? j.scanner_candidates : [])]
+    .map((c: unknown) => (typeof c === "string" ? c.replace(/^mcp:/, "") : ""))
+    .filter((c: string) => NAME_RE.test(c));
+  const head = hasPage
+    ? `<p>${input}${name!.toLowerCase() !== r.item.input.replace(/^mcp:/, "").toLowerCase() ? ` → <code>${esc(name)}</code>` : ""} <span class="muted">· <a href="${esc(pagePath(name!))}">Overview</a> · <a href="${esc(menuPath(name!, "install-check"))}">Before installing</a></span></p>`
+    : `<p>${input}</p>`;
+  if (r.status === "none" || (!hasPage && !objOf(j.status) && !(Array.isArray(j.packages) && j.packages.length))) {
+    const more = cands.length ? `<p class="muted">Several names match: ${[...new Set(cands)].slice(0, 5).map((c) => `<a href="${esc(pagePath(c))}">${esc(c)}</a>`).join(", ")}. Put the full name on its own line to check one.</p>` : "";
+    return `<div class="chk">${head}<p class="muted">${esc(NO_RECORD_CHECK)}</p>${more}</div>`;
+  }
+  return `<div class="chk">${head}<ul>${checkFacts(j).map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`;
+}
+
+export function renderCheck(plan: CheckPlan, results: CheckResult[], rawInput: string): string {
+  const parts: string[] = [`<p class="muted"><a href="/">Lowdown</a> · <a href="/servers">All observed servers</a></p>`, `<h1>Check several MCP servers at once</h1>`];
+  parts.push(`<p>Paste the MCP servers you use or plan to install. Each one gets Lowdown's recorded facts with dates: the latest daily check, tool definition changes, payment asked when connecting, declared packages and Registry declarations. No scores and no ranking.</p>`);
+  parts.push(checkForm(plan.empty ? rawInput.slice(0, CHECK_INPUT_MAX) : plan.items.map((i) => i.input).join("\n")));
+  if (!plan.empty) {
+    const notes: string[] = [];
+    if (plan.duplicates) notes.push(`${plan.duplicates} repeated name${plan.duplicates === 1 ? " was" : "s were"} shown once`);
+    if (plan.over) notes.push(`only the first ${CHECK_MAX} were checked; ${plan.over} more were not`);
+    if (plan.truncated) notes.push(`the input was cut at ${CHECK_INPUT_MAX} characters`);
+    parts.push(`<h2>Results (${plan.items.length})</h2>`);
+    if (notes.length) parts.push(`<p class="muted">${esc(notes.join("; "))}.</p>`);
+    parts.push(results.map(checkBlock).join(""));
+    const share = `${SITE}${checkUrl(plan.items.map((i) => i.input))}`;
+    parts.push(`<h2>Keep this list</h2><p class="muted">Bookmark this page or keep its address (one click selects it). Opening it again shows the records as they are then.</p><code class="pick">${esc(share)}</code>`);
+  } else if (rawInput.trim()) {
+    parts.push(`<p>No name in the input could be looked up. Put one Registry name or package per line.</p>`);
+  }
+  parts.push(`<footer class="muted"><p>Each line is a recorded fact with a date from Lowdown's daily checks (initialize and tools/list, no tool calls, no credentials, one network location), not a score or a judgment. ` +
+    `No record says nothing about a server. Order is the order you entered. <a href="${SITE}/llms.txt">Definitions</a></p></footer>`);
+  return shell({
+    title: "Check several MCP servers at once | Lowdown",
+    description: "Paste the MCP servers you use or plan to install and see Lowdown's recorded facts for each: daily checks, tool definition changes, payment, packages. No scores.",
+    canonical: `${SITE}/check`,
+    noindex: true,
+    body: parts.join("\n"),
+  });
+}
+
 export function renderSitemap(rows: ListRow[]): string {
   const urls = rows
     .map((r) => ({ n: nameOf(r.target_id), d: day(r.latest_day) }))
@@ -1186,6 +1337,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   };
 
   let path = "";
+  let noStore = false;
   let status = 200;
   let body = "";
   let type = "text/html; charset=utf-8";
@@ -1271,6 +1423,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const utm = typeof req.query.utm_source === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(req.query.utm_source) ? req.query.utm_source : null;
     path = kind === "index" ? "/servers" : `/${utm ? `?utm_source=${utm}` : ""}`;
     body = renderIndex(rows, { home: kind === "home", statusHtml: renderStatus(await statusP) });
+  } else if (kind === "check") {
+    // 여러 서버 한 번에 (2026-12-03 B-2): 이름마다 기존 조회 API 전체 응답. 동시 6개, 하나당 8초. 실패한 것만 "다시 불러오기" 안내.
+    const rawInput = Array.isArray(req.query.s) ? req.query.s.filter((x) => typeof x === "string").join("\n") : typeof req.query.s === "string" ? req.query.s : "";
+    const plan = planCheck(req.query.s);
+    const host = header(req, "host", 200) ?? "lowdown-proxy.vercel.app";
+    const results: CheckResult[] = new Array(plan.items.length);
+    let next = 0;
+    let anyUnavailable = false;
+    const worker = async () => {
+      while (next < plan.items.length) {
+        const i = next++;
+        const item = plan.items[i]!;
+        if (!item.target) { results[i] = { item, status: "invalid" }; continue; }
+        try {
+          const r = await fetch(`https://${host}/api/reputation/${encodeURIComponent(item.target).replace(/%2F/g, "/").replace(/%3A/g, ":").replace(/%40/g, "@")}?ref=page${req.query.nc === "1" ? "&nc=1" : ""}`, {
+            headers: { "user-agent": ua ?? "", accept: "application/json" },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (r.status === 400) results[i] = { item, status: "invalid" };
+          else if (r.status === 404) results[i] = { item, status: "none" };
+          else if (!r.ok) { results[i] = { item, status: "unavailable" }; anyUnavailable = true; }
+          else results[i] = { item, status: "ok", json: (await r.json()) as Record<string, any> };
+        } catch {
+          results[i] = { item, status: "unavailable" };
+          anyUnavailable = true;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, plan.items.length) }, worker));
+    path = plan.empty ? "/check" : checkUrl(plan.items.map((x) => x.input)).slice(0, 500);
+    body = renderCheck(plan, results, rawInput);
+    // 일부를 못 불러온 결과는 캐시하지 않는다(다시 열면 새로 불러오게)
+    if (anyUnavailable) noStore = true;
   } else if (kind === "search") {
     const input = typeof req.query.q === "string" ? req.query.q.slice(0, 120) : "";
     let plan = planSearch(input);
@@ -1329,6 +1514,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const sMaxAge = kind === "home" ? `s-maxage=${statusCacheSeconds()}, stale-while-revalidate=300`
     : kind === "agents" || kind === "agent" ? `s-maxage=${agentsCacheSeconds()}, stale-while-revalidate=300`
     : "s-maxage=21600, stale-while-revalidate=86400";
-  res.setHeader("Cache-Control", req.query.nc === "1" ? "no-store" : `public, max-age=0, ${sMaxAge}`);
+  res.setHeader("Cache-Control", req.query.nc === "1" || noStore ? "no-store" : `public, max-age=0, ${sMaxAge}`);
   return res.status(status).send(req.method === "HEAD" ? "" : body);
 }

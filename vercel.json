@@ -104,6 +104,15 @@
       "destination": "/api/page?kind=search"
     },
     {
+      "source": "/check",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(Claude-User|ChatGPT-User|Perplexity-User|Claude-SearchBot|OAI-SearchBot).*" }],
+      "destination": "/api/page?kind=check&nc=1"
+    },
+    {
+      "source": "/check",
+      "destination": "/api/page?kind=check"
+    },
+    {
       "source": "/servers",
       "has": [{ "type": "header", "key": "user-agent", "value": ".*(Claude-User|ChatGPT-User|Perplexity-User|Claude-SearchBot|OAI-SearchBot).*" }],
       "destination": "/api/page?kind=index&nc=1"
