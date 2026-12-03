@@ -84,7 +84,10 @@ th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid var(--line);ve
 .bar{display:inline-block;height:.7em;background:var(--link);opacity:.55;vertical-align:middle}
 .search{display:flex;flex-wrap:wrap;gap:.5em;align-items:center;margin:1em 0 .3em}
 .search input{flex:1 1 18em;font:inherit;padding:.4em .6em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
-.search button{font:inherit;padding:.4em 1em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--link);cursor:pointer}`;
+.search button{font:inherit;padding:.4em 1em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--link);cursor:pointer}
+.menu{display:flex;flex-wrap:wrap;gap:.3em .9em;margin:.6em 0 1em;padding:.5em 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:.92rem}
+.menu a[aria-current]{color:var(--fg);font-weight:600;text-decoration:none}
+.pick{display:block;user-select:all;-webkit-user-select:all;border:1px solid var(--line);border-radius:6px;padding:.5em .7em;margin:.3em 0 .8em;font-size:.88rem;word-break:break-all}`;
 
 function shell(o: { title: string; description: string; canonical: string; noindex: boolean; body: string; feed?: string }): string {
   return `<!doctype html>
@@ -323,6 +326,8 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   parts.push(`<p class="muted"><a href="${SITE}/servers">MCP servers observed by Lowdown</a></p>`);
   parts.push(`<h1>${esc(name)} MCP server: daily status and tool changes</h1>`);
   parts.push(`<p class="lead">${esc(message)}</p>`);
+  // 메뉴 줄 (2026-12-03): 같은 기록을 질문별로 나눈 페이지(?menu=). 링크라서 자바스크립트 없이 사람·AI 모두 따라간다.
+  if (st) parts.push(menuNav(name, null));
   const lookupTop = typeof j.source?.lookup === "string" && j.source.lookup.startsWith(SITE) ? j.source.lookup : `${SITE}/api/reputation/mcp:${name}`;
   parts.push(
     `<p class="muted">Lowdown observes this server daily, so this record changes from day to day. A copy older than 1 day may be outdated. ` +
@@ -464,6 +469,223 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
     ...(feedUrl ? { feed: feedUrl } : {}),
   });
   return { html, noindex };
+}
+
+// ── 메뉴 페이지 (2026-12-03, 이반 승인 A) ─────────────────────────────────────
+// /servers/{ns}/{name}?menu=<id> : 조회 API 의 ?menu= 응답(같은 데이터 계약)을 HTML 로. 새 판정·점수 없음.
+// noindex, canonical 은 그 서버의 기록 페이지(같은 서버의 일부를 보여 주는 페이지이므로).
+// 자바스크립트 없음: 복사할 문장은 한 번 누르면 전체가 선택되는 상자(user-select: all)로 둔다.
+export const MENU_PAGES: ReadonlyArray<{ id: string; label: string; title: string }> = [
+  { id: "install-check", label: "Before installing", title: "Facts to check before installing" },
+  { id: "change-watch", label: "Recent changes", title: "What changed recently" },
+  { id: "tool-list", label: "Tool list", title: "Tools it lists" },
+  { id: "payment", label: "Payment", title: "Payment asked when connecting" },
+  { id: "packages", label: "Packages", title: "Declared npm and PyPI packages" },
+  { id: "declared-vs-observed", label: "Declared vs observed", title: "What is declared vs what is observed" },
+  { id: "history", label: "Last 30 days", title: "Each of the last 30 days" },
+];
+const MENU_IDS = new Set(MENU_PAGES.map((m) => m.id));
+
+/** ?menu= 값 → 메뉴 id. 모르는 값·없음이면 null(서버 기록 페이지를 그대로). */
+export function menuOf(raw: unknown): string | null {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return typeof v === "string" && MENU_IDS.has(v) ? v : null;
+}
+
+export const menuPath = (name: string, id: string) => `${pagePath(name)}?menu=${encodeURIComponent(id)}`;
+
+export function menuNav(name: string, current: string | null): string {
+  const items = [`<a href="${esc(pagePath(name))}"${current === null ? ' aria-current="page"' : ""}>Overview</a>`];
+  for (const m of MENU_PAGES) items.push(`<a href="${esc(menuPath(name, m.id))}"${current === m.id ? ' aria-current="page"' : ""}>${esc(m.label)}</a>`);
+  return `<nav class="menu" aria-label="Parts of this record">${items.join("")}</nav>`;
+}
+
+const LEVEL_TEXT: Record<number, string> = { 2: "answered initialize and tools/list", 1: "answered initialize only", 0: "no MCP answer" };
+const NO_RECORD = "Lowdown has no recorded observation for this. This says nothing about whether the server is safe or unsafe.";
+
+function secStatus(j: Record<string, any>): string {
+  const st = objOf(j.status);
+  if (!st) return `<h2>Does it respond?</h2><p>${NO_RECORD}</p>`;
+  const c = objOf(st.checks_30d) ?? {};
+  return (
+    `<h2>Does it respond?</h2>` +
+    `<p>Latest daily check: <strong>${esc(day(st.latest_check))}</strong>: the server ${esc(STATE_TEXT[st.state] ?? "was checked")}.${st.stale ? ` That check is ${esc(int(st.days_since_latest_check))} days old, so it is not a current status.` : ""}</p>` +
+    `<ul><li>Observed days in the last 30: ${esc(int(c.observed))}</li><li>Answered initialize and tools/list: ${esc(int(c.answered))}</li>` +
+    `<li>Required authentication (HTTP 401/403): ${esc(int(c.auth_required) ?? 0)}</li><li>No response: ${esc(int(c.no_response))}</li></ul>` +
+    `<p class="muted">Lowdown checks without credentials and without calling tools.</p>`
+  );
+}
+
+function payOption(o: Record<string, any>): string {
+  const bits = [o.scheme, o.method, o.network, o.asset ?? o.currency, o.amount ?? o.amount_msat].filter((x) => typeof x === "string" && x !== "");
+  return bits.length ? bits.join(" · ") : "terms stated";
+}
+
+function secPayment(j: Record<string, any>): string {
+  const pay = objOf(j.payment);
+  const out: string[] = [`<h2>Does it ask for payment when connecting?</h2>`];
+  const ob = objOf(pay?.observed);
+  if (!ob) {
+    out.push(`<p>${NO_RECORD}</p>`);
+  } else if (ob.payment_required !== true) {
+    out.push(`<p>On the latest check (<strong>${esc(day(ob.latest_check))}</strong>), no remote answered initialize or tools/list with HTTP 402 payment terms.</p>`);
+  } else {
+    const rs = (Array.isArray(ob.remotes) ? ob.remotes : []).map((r: any) => {
+      const list = [r.options, r.challenges, r.invoices, r.offers].flatMap((x) => (Array.isArray(x) ? x : [])).slice(0, 5);
+      const terms = list.map((o: any) => payOption(objOf(o) ?? {}));
+      return `<li>${r.remote_host ? `<code>${esc(r.remote_host)}</code>: ` : ""}${esc(r.protocol ?? "payment")}${r.nonstandard ? " (non-standard format)" : ""}${r.stage ? `, at ${esc(r.stage)}` : ""}${terms.length ? `: ${esc(terms.join("; "))}` : ""}</li>`;
+    });
+    out.push(`<p>On the latest check (<strong>${esc(day(ob.latest_check))}</strong>), it answered with HTTP 402 and stated these terms:</p><ul>${rs.join("")}</ul>`);
+  }
+  const decl = Array.isArray(pay?.declared) ? pay!.declared : [];
+  if (decl.length) {
+    out.push(
+      `<p>Payment support is also stated (a statement, not a check):</p><ul>` +
+        decl.slice(0, 10).map((d: any) => `<li>${esc(d.source === "server_card" ? "server card" : "ERC-8004 registration file")}: ${esc((Array.isArray(d.protocols) ? d.protocols : []).join(", "))} (checked ${esc(day(d.checked_on))})</li>`).join("") +
+        `</ul>`,
+    );
+  }
+  out.push(`<p class="muted">Lowdown does not pay, does not call tools, and does not check that payment works. Payment asked only when a tool is called is not seen here.</p>`);
+  return out.join("");
+}
+
+function pkgStatus(p: Record<string, any>): string {
+  const npm = objOf(p.npm);
+  const pypi = objOf(p.pypi);
+  if (npm) {
+    if (npm.status === "found") return `on npm, latest ${npm.latest ?? "unknown"}${npm.latest_deprecated === true ? ", marked deprecated" : ""}${npm.declared_is_latest === false ? ", declared version is not the latest" : ""}`;
+    if (npm.status === "not_found") return `npm returns 404${npm.not_found_since && npm.not_found_since !== "first_check" ? ` since ${npm.not_found_since}` : " at every check"}`;
+    return "not checked yet";
+  }
+  if (pypi) {
+    if (pypi.status === "found") return `on PyPI, latest ${pypi.latest ?? "unknown"}${pypi.latest_yanked === true ? ", latest yanked" : ""}${pypi.project_status && pypi.project_status !== "active" ? `, project ${pypi.project_status}` : ""}`;
+    if (pypi.status === "not_found") return "PyPI returns 404";
+    return "not checked yet";
+  }
+  return typeof p.note === "string" ? p.note : "not checked";
+}
+
+function secPackages(j: Record<string, any>): string {
+  const pk: any[] = Array.isArray(j.packages) ? j.packages : [];
+  if (!pk.length) return `<h2>Declared packages</h2><p>No npm or PyPI package is declared for this server in the MCP Registry.</p>`;
+  return (
+    `<h2>Declared packages</h2><div class="scroll"><table><thead><tr><th>Package</th><th>Declared version</th><th>Recorded</th></tr></thead><tbody>` +
+    pk.slice(0, 20).map((p) => `<tr><td>${esc(p.registry)}: <code>${esc(p.name ?? "")}</code></td><td>${esc(p.declared_version ?? "")}</td><td>${esc(pkgStatus(p))}</td></tr>`).join("") +
+    `</tbody></table></div>` +
+    (typeof j.packages_note === "string" ? `<p class="muted">${esc(j.packages_note)}</p>` : "")
+  );
+}
+
+function secDeclared(j: Record<string, any>): string {
+  const dvo = objOf(objOf(j.scanner)?.declared_vs_observed);
+  if (!dvo) return `<h2>Declared vs observed</h2><p>${NO_RECORD}</p>`;
+  const since = objOf(dvo.since);
+  const sv = objOf(since?.version);
+  const sh = objOf(since?.hosts);
+  const vDetail = [dvo.declared_version ? `Registry ${dvo.declared_version}` : "", dvo.observed_server_version ? `server ${dvo.observed_server_version}` : ""].filter(Boolean).join(", ");
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((h: unknown) => typeof h === "string").slice(0, 5).join(", ") : "");
+  return (
+    `<h2>Declared vs observed</h2><div class="scroll"><table><thead><tr><th>Item</th><th>Recorded</th><th>Date</th></tr></thead><tbody>` +
+    `<tr><td>Registry version vs version the server sent</td><td>${esc(compareText(sv, vDetail))}</td><td>${esc(day(sv?.last_compared) ?? "")}</td></tr>` +
+    `<tr><td>Registry hosts vs observed hosts</td><td>${esc(compareText(sh, `declared: ${list(dvo.declared_hosts) || "none"}; observed: ${list(dvo.observed_hosts) || "none"}`))}</td><td>${esc(day(sh?.last_compared) ?? "")}</td></tr>` +
+    `</tbody></table></div>`
+  );
+}
+
+function secToolChanges(j: Record<string, any>): string {
+  const dc = objOf(objOf(j.scanner)?.definition_changes);
+  if (!dc) return `<h2>Did its tools change recently?</h2><p>${NO_RECORD}</p>`;
+  const items = (Array.isArray(dc.events) ? dc.events : []).map((e: any) => {
+    const kinds = (Array.isArray(e.kinds) ? e.kinds : []).map((k: string) => KIND_TEXT[k]).filter(Boolean).join(", ");
+    const flags = (Array.isArray(e.new_flags) ? e.new_flags : []).map((f: any) => FLAG_TEXT[f?.rule]).filter(Boolean);
+    return `<li><strong>${esc(day(e.day))}</strong>: ${esc(kinds || "changed")}${flags.length ? `; ${esc(flags.join("; "))}` : ""}</li>`;
+  });
+  return `<h2>Did its tools change recently?</h2>${typeof dc.note === "string" ? `<p>${esc(dc.note)}</p>` : ""}${items.length ? `<ul>${items.join("")}</ul>` : ""}`;
+}
+
+function secContentFlags(j: Record<string, any>): string {
+  const cf = objOf(j.content_flags);
+  if (!cf) return "";
+  const h = `<h2>Hidden characters or new URLs in tool definitions</h2>`;
+  if (cf.checked !== true) return `${h}<p>Not checked.</p>`;
+  const ev = Array.isArray(cf.events) ? cf.events : [];
+  if (!ev.length) return `${h}<p>None appeared with a recorded change.</p>`;
+  return `${h}<ul>${ev.slice(0, 20).map((e: any) => `<li><strong>${esc(day(e.day))}</strong>: ${esc((Array.isArray(e.new_flags) ? e.new_flags : []).map((f: any) => FLAG_TEXT[f?.rule]).filter(Boolean).join("; "))}</li>`).join("")}</ul>`;
+}
+
+function secToolList(j: Record<string, any>): string {
+  const t = objOf(objOf(j.scanner)?.tools);
+  const names: string[] = Array.isArray(t?.names) ? t!.names.filter((n: unknown) => typeof n === "string") : [];
+  if (!names.length) return `<h2>What tools does it list?</h2><p>No tool list is recorded (for example, the server required authentication or did not answer tools/list).</p>`;
+  return `<h2>What tools does it list?</h2><p>${esc(names.length)} tool${names.length === 1 ? "" : "s"} on ${esc(day(t!.observed_at))}${t!.partial ? " (first page only)" : ""}:</p><ul>${names.slice(0, 200).map((n) => `<li><code>${esc(n)}</code></li>`).join("")}</ul>`;
+}
+
+function secRegistryChanges(j: Record<string, any>): string {
+  const reg = objOf(j.registry);
+  if (!reg) return "";
+  const ch = Array.isArray(reg.changes_30d) ? reg.changes_30d : [];
+  const h = `<h2>MCP Registry changes, last 30 days</h2>`;
+  if (!ch.length) return `${h}<p>None recorded.</p>`;
+  return `${h}<ul>${ch.slice(0, 30).map((c: any) => `<li><strong>${esc(day(c.on))}</strong>: ${esc(c.kind)}${c.old !== undefined || c.new !== undefined ? ` ${esc(c.old ?? "")} → ${esc(c.new ?? "")}` : ""}</li>`).join("")}</ul>`;
+}
+
+function secHistory(j: Record<string, any>): string {
+  const sc = objOf(j.scanner);
+  const rows: any[] = Array.isArray(sc?.daily_30d) ? sc!.daily_30d : [];
+  const missing: any[] = Array.isArray(sc?.missing_days) ? sc!.missing_days : [];
+  if (!rows.length) return `<h2>Each of the last 30 days</h2><p>${NO_RECORD}</p>`;
+  const changed = (v: unknown) => (v === true ? "changed" : v === false ? "same" : "");
+  return (
+    `<h2>Each of the last 30 days</h2><div class="scroll"><table><thead><tr><th>Day</th><th>Result</th><th>HTTP</th><th class="num">Tools</th><th>Tool definitions</th></tr></thead><tbody>` +
+    rows.slice(-31).reverse().map((r) => `<tr><td>${esc(day(r.day))}</td><td>${esc(LEVEL_TEXT[r.reached_level] ?? "")}${r.error_type ? ` (${esc(r.error_type)})` : ""}</td><td>${esc(int(r.http_status) ?? "")}</td><td class="num">${esc(int(r.tool_count) ?? "")}</td><td>${esc(changed(r.tools_changed))}</td></tr>`).join("") +
+    `</tbody></table></div>` +
+    (missing.length ? `<p class="muted">Days without an observation: ${esc(missing.map((m) => day(m.day)).filter(Boolean).join(", "))}. A day without a check is not counted as a failure.</p>` : "")
+  );
+}
+
+const MENU_SECTIONS: Record<string, Array<(j: Record<string, any>) => string>> = {
+  "install-check": [secStatus, secPayment, secPackages, secDeclared, secContentFlags],
+  "change-watch": [secToolChanges, secContentFlags, secDeclared, secRegistryChanges],
+  "tool-list": [secToolList],
+  payment: [secPayment],
+  packages: [secPackages],
+  "declared-vs-observed": [secDeclared],
+  history: [secHistory],
+};
+
+/** 조회 API ?menu=<id> 응답 → 메뉴 페이지(noindex). 서버 기록이 하나도 없으면 null(404). */
+export function renderMenuPage(name: string, menu: string, j: Record<string, any>): string | null {
+  const m = MENU_PAGES.find((x) => x.id === menu);
+  if (!m) return null;
+  const reg = objOf(j.registry);
+  const hasRecord = objOf(j.status) || objOf(j.scanner) || objOf(j.payment) || Array.isArray(j.packages) || objOf(j.content_flags) || (reg && (reg.listed === true || reg.removed_at || reg.name));
+  if (!hasRecord) return null;
+  const canonical = `${SITE}${pagePath(name)}`;
+  const pageUrl = `${SITE}${menuPath(name, menu)}`;
+  const message = typeof j.message === "string" ? j.message : "";
+  const base = typeof j.source?.lookup === "string" && j.source.lookup.startsWith(SITE) ? j.source.lookup : `${SITE}/api/reputation/mcp:${name}`;
+  const lookup = `${base}?menu=${encodeURIComponent(menu)}`;
+  const body = [
+    `<p class="muted"><a href="${SITE}/servers">MCP servers observed by Lowdown</a> · <a href="${esc(pagePath(name))}">${esc(name)}</a></p>`,
+    `<h1>${esc(name)}: ${esc(m.title.toLowerCase())}</h1>`,
+    menuNav(name, menu),
+    message ? `<p class="lead">${esc(message)}</p>` : "",
+    ...(MENU_SECTIONS[menu] ?? []).map((f) => f(j)),
+    `<h2>Use this record</h2>`,
+    `<p class="muted">Address of this page (one click selects it):</p><code class="pick">${esc(pageUrl)}</code>`,
+    `<p class="muted">A question you can paste into an AI assistant:</p><code class="pick">${esc(`What does Lowdown record about the MCP server ${name}? ${pageUrl}`)}</code>`,
+    typeof j.source?.cite === "string" ? `<p class="muted">Citation:</p><code class="pick">${esc(j.source.cite)}</code>` : "",
+    `<p class="muted">Same record as JSON: <a href="${esc(lookup)}"><code>GET ${esc(lookup)}</code></a></p>`,
+    `<footer class="muted"><p>This page is Lowdown's record of observations, not the official page of this server. Each line is a recorded fact with a date, not a score or a judgment. ` +
+      `No record says nothing about a server: Lowdown has simply not observed it.</p></footer>`,
+  ].filter(Boolean);
+  return shell({
+    title: `${name}: ${m.title} | Lowdown`,
+    description: message || `${m.title} for the MCP server ${name}, from Lowdown's dated records.`,
+    canonical,
+    noindex: true,
+    body: body.join("\n"),
+  });
 }
 
 /** /privacy: 원격 MCP·조회 API 의 개인정보 처리 안내 (Claude Connectors Directory 등 제출 필수 항목). 사실만, 기록 코드와 같아야 한다. */
@@ -969,12 +1191,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const nm = typeof req.query.name === "string" ? req.query.name : "";
     const name = `${ns}/${nm}`;
     if (!NAME_RE.test(name)) return res.status(404).send("Not found");
-    path = pagePath(name);
+    const menu = menuOf(req.query.menu);
+    path = menu ? menuPath(name, menu) : pagePath(name);
     const host = header(req, "host", 200) ?? "lowdown-proxy.vercel.app";
     let r: Response;
     try {
-      // nc=1(실사용·검색 봇) 이면 안쪽 API 조회도 캐시를 건너뛰게 넘긴다
-      r = await fetch(`https://${host}/api/reputation/mcp:${name}?ref=page${req.query.nc === "1" ? "&nc=1" : ""}`, {
+      // nc=1(실사용·검색 봇) 이면 안쪽 API 조회도 캐시를 건너뛰게 넘긴다. 메뉴 페이지는 같은 API 의 ?menu= 응답을 쓴다(조회 기록에 메뉴가 남는다).
+      r = await fetch(`https://${host}/api/reputation/mcp:${name}?ref=page${menu ? `&menu=${encodeURIComponent(menu)}` : ""}${req.query.nc === "1" ? "&nc=1" : ""}`, {
         headers: { "user-agent": ua ?? "", accept: "application/json" },
         signal: AbortSignal.timeout(9000),
       });
@@ -983,7 +1206,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (r.status === 503) return unavailable();
     if (!r.ok) return res.status(404).send("Not found");
-    const page = renderServerPage(name, (await r.json()) as Record<string, any>, { interest: req.query.interest === "alerts" });
+    const jj = (await r.json()) as Record<string, any>;
+    const menuHtml = menu ? renderMenuPage(name, menu, jj) : null;
+    const page = menu ? (menuHtml ? { html: menuHtml, noindex: true } : null) : renderServerPage(name, jj, { interest: req.query.interest === "alerts" });
     if (!page) {
       status = 404;
       body = "Not found";
