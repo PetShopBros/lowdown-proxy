@@ -1,15 +1,22 @@
 name: smoke
+# 서버(sandbox/dispatch.sh)가 정시에 보낸 본 실행은 제목으로 구분한다(감시·중복 확인용)
+run-name: ${{ inputs.daily && 'smoke daily (dispatch)' || github.workflow }}
 
 # 실제 서비스 점검(scanner/smoke.ts): status.json, 조회 API, 원격 MCP 를 실제로 불러 본다. 실패하면 이슈를 만든다.
 #   매일 12:07 KST(UTC 03:07, 본 관찰 10:17 KST 이 끝난 뒤): 오늘 고정 코호트 관찰 행 수까지 확인(--db).
 #   Vercel 운영 배포가 끝날 때(deployment_status): 배포 뒤 API 가 깨지지 않았는지(DB 행 수는 보지 않음).
 # 코드 검사(test.yml)와 다르다: 이쪽은 DB 정지·배포 후 장애·관찰 누락을 잡는다.
+# 매일 점검의 본 실행은 서버(sandbox/dispatch.sh)가 같은 시각에 수동 실행(daily)으로 시작한다. 예약은 예비: 그 실행이 이미 성공했으면 건너뛴다.
 on:
   schedule:
     - cron: '7 3 * * *'
   deployment_status:
   workflow_dispatch:
     inputs:
+      daily:
+        description: '정시 본 실행 (서버 dispatch.sh 가 보냄)'
+        type: boolean
+        default: false
       db:
         description: '오늘 관찰 행 수도 확인'
         type: boolean
@@ -17,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # 예약 실행이 오늘 본 실행 결과를 확인
   issues: write
 
 concurrency:
@@ -30,13 +38,34 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # 예약 실행(예비): 지난 20시간 안에 서버가 보낸 본 실행이 성공했으면 아무것도 하지 않는다. 확인이 실패하면 실행한다(빠지는 날보다 중복이 낫다).
+      - name: Skip if today's daily run already succeeded
+        id: gate
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since="$(date -u -d '-20 hours' +%Y-%m-%dT%H:%M:%SZ)"
+          n="$(gh run list --repo "${{ github.repository }}" --workflow smoke.yml --event workflow_dispatch --limit 20 \
+                --json displayTitle,createdAt,conclusion \
+                --jq "[.[] | select(.displayTitle == \"smoke daily (dispatch)\" and .createdAt >= \"$since\" and .conclusion == \"success\")] | length")" || n=0
+          if [ "${n:-0}" -gt 0 ]; then
+            echo "skip: daily dispatch run already succeeded since $since"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "backup run: no successful daily dispatch run since $since"
+          fi
+
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.skip != '1'
 
       - uses: actions/setup-node@v5
+        if: steps.gate.outputs.skip != '1'
         with:
           node-version: '24'
 
       - name: Smoke checks
+        if: steps.gate.outputs.skip != '1'
         run: node scanner/smoke.ts ${{ (github.event_name == 'schedule' || inputs.db) && '--db' || '' }}
         env:
           LOWDOWN_SUPABASE_URL: ${{ secrets.LOWDOWN_SUPABASE_URL }}
@@ -44,7 +73,7 @@ jobs:
 
       # SQL 적용 기록 비교(안정화 2단계): 경고만, 실패로 치지 않는다.
       - name: SQL migrations recorded
-        if: github.event_name != 'deployment_status'
+        if: github.event_name != 'deployment_status' && steps.gate.outputs.skip != '1'
         continue-on-error: true
         run: node scanner/migrations.ts check
         env:

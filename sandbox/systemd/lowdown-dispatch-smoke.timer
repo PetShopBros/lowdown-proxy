@@ -1,0 +1,11 @@
+[Unit]
+Description=Lowdown: start smoke checks at 12:07 KST (03:07 UTC)
+
+[Timer]
+OnCalendar=*-*-* 03:07:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=lowdown-dispatch@smoke.yml.service
+
+[Install]
+WantedBy=timers.target
