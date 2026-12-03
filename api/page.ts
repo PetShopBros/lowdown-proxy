@@ -1296,29 +1296,63 @@ export function checkFacts(j: Record<string, any>): string[] {
 
 export type CheckResult = { item: CheckItem; status: "ok" | "none" | "invalid" | "unavailable"; json?: Record<string, any> };
 
-function checkBlock(r: CheckResult): string {
-  const input = `<strong>${esc(r.item.input)}</strong>`;
-  if (r.status === "invalid") return `<div class="chk"><p>${input}</p><p class="muted">Not a name Lowdown can look up (use a Registry name, an npm or PyPI package, or a short name).</p></div>`;
-  if (r.status === "unavailable") return `<div class="chk"><p>${input}</p><p class="muted">Could not be loaded just now. Reload the page to try again.</p></div>`;
+// 결과 하나 → 화면(checkBlock)과 Markdown(checkMarkdown)이 같이 쓰는 판정. 둘이 다르게 말하지 않게 한 곳에서.
+function checkResolve(r: CheckResult) {
   const j = r.json ?? {};
   const resolved = typeof j.resolved_target === "string" && j.resolved_target.startsWith("mcp:") ? j.resolved_target.slice(4) : null;
   const name = resolved && NAME_RE.test(resolved) ? resolved : null;
   const reg = objOf(j.registry);
-  const hasPage = name && (objOf(j.status) || (reg && (reg.listed === true || reg.removed_at)));
-  const cands = [...(Array.isArray(j.registry_candidates) ? j.registry_candidates : []), ...(Array.isArray(j.scanner_candidates) ? j.scanner_candidates : [])]
+  const hasPage = !!(name && (objOf(j.status) || (reg && (reg.listed === true || reg.removed_at))));
+  const cands: string[] = [...new Set<string>([...(Array.isArray(j.registry_candidates) ? j.registry_candidates : []), ...(Array.isArray(j.scanner_candidates) ? j.scanner_candidates : [])]
     .map((c: unknown) => (typeof c === "string" ? c.replace(/^mcp:/, "") : ""))
-    .filter((c: string) => NAME_RE.test(c));
+    .filter((c: string) => NAME_RE.test(c)))].slice(0, 5);
+  const noRecord = r.status === "none" || (!hasPage && !objOf(j.status) && !(Array.isArray(j.packages) && j.packages.length));
+  return { j, name, hasPage, cands, noRecord };
+}
+
+function checkBlock(r: CheckResult): string {
+  const input = `<strong>${esc(r.item.input)}</strong>`;
+  if (r.status === "invalid") return `<div class="chk"><p>${input}</p><p class="muted">Not a name Lowdown can look up (use a Registry name, an npm or PyPI package, or a short name).</p></div>`;
+  if (r.status === "unavailable") return `<div class="chk"><p>${input}</p><p class="muted">Could not be loaded just now. Reload the page to try again.</p></div>`;
+  const { j, name, hasPage, cands, noRecord } = checkResolve(r);
   const head = hasPage
     ? `<p>${input}${name!.toLowerCase() !== r.item.input.replace(/^mcp:/, "").toLowerCase() ? ` → <code>${esc(name)}</code>` : ""} <span class="muted">· <a href="${esc(pagePath(name!))}">Overview</a> · <a href="${esc(menuPath(name!, "install-check"))}">Before installing</a></span></p>`
     : `<p>${input}</p>`;
-  if (r.status === "none" || (!hasPage && !objOf(j.status) && !(Array.isArray(j.packages) && j.packages.length))) {
-    const more = cands.length ? `<p class="muted">Several names match: ${[...new Set(cands)].slice(0, 5).map((c) => `<a href="${esc(pagePath(c))}">${esc(c)}</a>`).join(", ")}. Put the full name on its own line to check one.</p>` : "";
+  if (noRecord) {
+    const more = cands.length ? `<p class="muted">Several names match: ${cands.map((c) => `<a href="${esc(pagePath(c))}">${esc(c)}</a>`).join(", ")}. Put the full name on its own line to check one.</p>` : "";
     return `<div class="chk">${head}<p class="muted">${esc(NO_RECORD_CHECK)}</p>${more}</div>`;
   }
   return `<div class="chk">${head}<ul>${checkFacts(j).map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`;
 }
 
-export function renderCheck(plan: CheckPlan, results: CheckResult[], rawInput: string): string {
+// 결과 전체를 Markdown 한 덩어리로 (2026-12-03): AI·문서에 그대로 붙여 넣는 용도. 스크립트·전송 없음(한 번 클릭으로 선택).
+//   화면과 같은 사실 줄(checkFacts)만 쓴다. 판정·점수 없음. 출처 주소·조회 날짜·확인하지 않은 범위를 함께 적는다.
+export function checkMarkdown(results: CheckResult[], share: string, retrieved: string): string {
+  const lines = [`# Lowdown MCP check (retrieved ${retrieved})`, ""];
+  for (const r of results) {
+    const input = r.item.input.replace(/[\r\n]+/g, " ");
+    if (r.status === "invalid") { lines.push(`## ${input}`, "- Not a name Lowdown can look up", ""); continue; }
+    if (r.status === "unavailable") { lines.push(`## ${input}`, "- Could not be loaded when this page was made", ""); continue; }
+    const { j, name, hasPage, cands, noRecord } = checkResolve(r);
+    const shown = hasPage && name!.toLowerCase() !== input.replace(/^mcp:/, "").toLowerCase() ? `${input} → ${name}` : input;
+    lines.push(`## ${shown}`);
+    if (noRecord) {
+      lines.push(`- ${NO_RECORD_CHECK}`);
+      if (cands.length) lines.push(`- Several Registry names match: ${cands.join(", ")}`);
+    } else {
+      for (const f of checkFacts(j)) lines.push(`- ${f}`);
+    }
+    if (hasPage) lines.push(`- Record: ${SITE}${pagePath(name!)}`);
+    lines.push("");
+  }
+  lines.push(
+    "Recorded facts with dates from Lowdown's daily checks (initialize and tools/list, no tool calls, no credentials, one network location). Not scores or judgments. No record says nothing about a server. Tool behaviour, source code and remote servers' runtime were not checked.",
+    `Source: ${share} (Lowdown, CC BY 4.0)`,
+  );
+  return lines.join("\n");
+}
+
+export function renderCheck(plan: CheckPlan, results: CheckResult[], rawInput: string, today = new Date().toISOString().slice(0, 10)): string {
   const parts: string[] = [`<p class="muted"><a href="/">Lowdown</a> · <a href="/servers">All observed servers</a></p>`, `<h1>Check several MCP servers at once</h1>`];
   parts.push(`<p>Paste the MCP servers you use or plan to install. Each one gets Lowdown's recorded facts with dates: the latest daily check, tool definition changes, payment asked when connecting, declared packages and Registry declarations. No scores and no ranking.</p>`);
   parts.push(checkForm(plan.empty ? rawInput.slice(0, CHECK_INPUT_MAX) : plan.items.map((i) => i.input).join("\n")));
@@ -1332,6 +1366,8 @@ export function renderCheck(plan: CheckPlan, results: CheckResult[], rawInput: s
     if (notes.length) parts.push(`<p class="muted">${esc(notes.join("; "))}.</p>`);
     parts.push(results.map(checkBlock).join(""));
     const share = `${SITE}${checkUrl(plan.items.map((i) => i.input))}`;
+    parts.push(`<h2>Copy these results</h2><p class="muted">As Markdown, to paste into an AI assistant or a document (one click selects it).</p>` +
+      `<pre class="pick" style="white-space:pre-wrap">${esc(checkMarkdown(results, share, today))}</pre>`);
     parts.push(`<h2>Keep this list</h2><p class="muted">Bookmark this page or keep its address (one click selects it). Opening it again shows the records as they are then.</p><code class="pick">${esc(share)}</code>`);
   } else if (rawInput.trim()) {
     parts.push(`<p>No name in the input could be looked up. Put one Registry name or package per line.</p>`);

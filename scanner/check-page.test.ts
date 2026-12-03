@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHECK_MAX, CHECK_INPUT_MAX, checkTarget, planCheck, checkFacts, checkUrl, renderCheck, type CheckResult } from "../api/page.ts";
+import { CHECK_MAX, CHECK_INPUT_MAX, checkTarget, planCheck, checkFacts, checkUrl, checkMarkdown, renderCheck, type CheckResult } from "../api/page.ts";
 
 test("checkTarget: Registry 이름·npm·PyPI·짧은 이름, 이상한 값은 null", () => {
   assert.equal(checkTarget("io.github.user/server"), "mcp:io.github.user/server");
@@ -196,4 +196,33 @@ test("설정 파일 칸: name 속성 없음(양식에 실리지 않음), 보안 
   assert.ok(b.indexOf("is not sent to Lowdown") > b.indexOf('id="cfg"'));
   assert.match(b, /API keys, environment variables, headers, URLs and other arguments in the file are not read, sent or stored/);
   assert.ok(!b.includes("fetch(") && !b.includes("XMLHttpRequest") && !b.includes("sendBeacon"), "스크립트가 따로 보내지 않는다");
+});
+
+test("결과 복사(Markdown): 화면과 같은 사실 줄, 입력 순서, 기록 없음 문구, 출처·날짜·확인하지 않은 범위, 스크립트 없음", () => {
+  const plan = planCheck("grabblist\nio.github.nope/none\n<bad>\nio.github.slow/one");
+  const results: CheckResult[] = [
+    { item: plan.items[0]!, status: "ok", json: { ...full, resolved_target: "mcp:com.grabbitapp/grabblist" } },
+    { item: plan.items[1]!, status: "ok", json: { resolved_target: "mcp:io.github.nope/none", message: "none", scanner: { observed: false } } },
+    { item: plan.items[2]!, status: "invalid" },
+    { item: plan.items[3]!, status: "unavailable" },
+  ];
+  const share = "https://lowdown-proxy.vercel.app/check?s=x";
+  const md = checkMarkdown(results, share, "2026-12-03");
+  assert.ok(md.startsWith("# Lowdown MCP check (retrieved 2026-12-03)\n"));
+  assert.ok(md.includes("## grabblist → com.grabbitapp/grabblist\n"));
+  for (const f of checkFacts({ ...full })) assert.ok(md.includes(`- ${f}\n`), f);
+  assert.ok(md.includes("- Record: https://lowdown-proxy.vercel.app/servers/com.grabbitapp/grabblist\n"));
+  assert.ok(md.includes("## io.github.nope/none\n- No record: Lowdown has no recorded observation of this server. This does not mean it is safe or unsafe.\n"));
+  assert.ok(md.includes("## <bad>\n- Not a name Lowdown can look up"));
+  assert.ok(md.includes("## io.github.slow/one\n- Could not be loaded when this page was made"));
+  assert.ok(md.indexOf("## grabblist") < md.indexOf("## io.github.nope/none"), "입력 순서");
+  assert.ok(md.endsWith(`Source: ${share} (Lowdown, CC BY 4.0)`));
+  assert.match(md, /No record says nothing about a server/);
+  assert.ok(!/\bscore\b(?!s or)/i.test(md.replace("Not scores or judgments", "")), "점수 표현 없음");
+  const h = renderCheck(plan, results, "", "2026-12-03");
+  assert.match(h, /<h2>Copy these results<\/h2>/);
+  assert.ok(h.includes("&lt;bad&gt;") && !h.includes("## <bad>"), "HTML 에서는 이스케이프");
+  assert.ok(h.indexOf("Copy these results") < h.indexOf("Keep this list"));
+  assert.deepEqual([...h.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script id="cfg-parse">']);
+  assert.ok(!renderCheck(planCheck(""), [], "").includes("Copy these results"), "입력 없으면 상자 없음");
 });
