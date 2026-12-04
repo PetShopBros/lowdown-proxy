@@ -120,13 +120,91 @@ function changesSection(r: J): string[] {
   return out;
 }
 
-function paymentSection(r: J): string[] {
+// 호스팅 플랫폼 402 (2026-12-05): 공개 조회 응답은 platform_limit 을 결제에서 빼고 싣지 않는다(api/reputation PAYMENT_BASIS).
+// 그래서 실행 스크립트가 비공개 관측(scanner_observations.metadata.payment)에서 최근 30일 마지막 402 를 읽어 넘길 때만 쓴다.
+// 플랫폼 이름·사유는 Scanner 가 응답 헤더·본문에서 형식을 검사해 남긴 값(scanner/payment-lib.ts platformLimit).
+export interface Platform402 {
+  /** 그 402 를 관측한 날 (YYYY-MM-DD) */
+  day: string;
+  platform: string | null;
+  reason: string | null;
+}
+const PLATFORM_LABEL: Record<string, string> = { vercel: 'Vercel', alpic: 'Alpic', supabase: 'Supabase' };
+const REASON_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+function platformLine(p: Platform402): string {
+  const name = PLATFORM_LABEL[p.platform ?? ''];
+  const reason = p.reason && REASON_RE.test(p.reason) ? ` (reason \`${p.reason}\`)` : '';
+  return `HTTP 402 on ${cell(p.day)} came from the hosting platform${name ? ` ${name}` : ''}${reason}, not from a payment request by this server.`;
+}
+
+const hasTerms = (o: J | null): boolean => arr(o?.remotes).length > 0;
+
+// 맨 위 요약 (2026-12-05): 아래 절에 이미 있는 사실 중 운영자가 손볼 만한 것만 모은다. 새 판정·점수·권고 없음.
+function lookFirstSection(r: J, p402: Platform402 | null): string[] {
+  const items: string[] = [];
+  const st = obj(r.status);
+  const c = obj(st?.checks_30d) ?? {};
+  if (st && str(st.state) && st.state !== 'answered') items.push(`Latest check (${cell(st.latest_check)}): result \`${cell(st.state)}\`.`);
+  const nr = num(c.no_response) ?? 0;
+  if (nr > 0) items.push(`No response on ${plural(nr, 'day')} of the last ${plural(num(c.observed) ?? 0, 'checked day')}.`);
+  const dvo = obj(obj(r.scanner)?.declared_vs_observed);
+  const since = obj(dvo?.since);
+  const vs = obj(since?.version);
+  const dv = str(dvo?.declared_version) ?? str(obj(r.registry)?.declared_version);
+  const ov = str(dvo?.observed_server_version);
+  if (vs?.match === false) {
+    items.push(`Version: the MCP Registry declares \`${cell(dv ?? 'none')}\` and the server sent \`${cell(ov ?? 'none')}\`${str(vs.state_since) ? ` (different since ${cell(vs.state_since)})` : vs.throughout_window === true ? ' (different on every comparable check in the last 30 days)' : ''}.`);
+  } else if (vs?.match === true && str(vs.state_since)) {
+    items.push(`Version: the Registry declaration and the server have matched since ${cell(vs.state_since)}; before that date they did not match or could not be compared.`);
+  }
+  const hs = obj(since?.hosts);
+  if (hs?.match === false) items.push(`Hosts: the declared host list and the observed hosts differ${str(hs.state_since) ? ` (since ${cell(hs.state_since)})` : ''}.`);
+  const cards = obj(dvo?.cards);
+  if (cards?.checked === true) {
+    const miss: string[] = [];
+    for (const rm of arr(cards.remotes)) {
+      const sc = obj(rm?.server_card);
+      if (sc && str(sc.outcome) && sc.outcome !== 'found') miss.push(`\`${cell(sc.url)}\` ${cell(sc.outcome)}${num(sc.http_status) ? ` (HTTP ${sc.http_status})` : ''}`);
+    }
+    for (const h of arr(cards.hosts)) {
+      for (const k of ['mcp_well_known', 'ai_catalog', 'a2a_agent_card']) {
+        const x = obj(h?.[k]);
+        if (x && str(x.outcome) && x.outcome !== 'found') miss.push(`\`${cell(x.url)}\` ${cell(x.outcome)}${num(x.http_status) ? ` (HTTP ${x.http_status})` : ''}`);
+      }
+    }
+    if (miss.length) items.push(`Cards not found or not readable at the standard paths: ${miss.slice(0, 4).join('; ')}.`);
+  }
+  const dc = obj(obj(r.scanner)?.definition_changes);
+  if (dc && (num(dc.change_days) ?? 0) > 0) items.push(`Tool definitions changed on ${plural(num(dc.change_days) ?? 0, 'day')} of ${plural(num(dc.compared_days) ?? 0, 'compared day')}${str(dc.last_change) ? ` (last ${cell(dc.last_change)})` : ''}.`);
+  const o = obj(obj(r.payment)?.observed);
+  if (p402) items.push(platformLine(p402));
+  else if (o?.payment_required === true && !hasTerms(o)) items.push(`HTTP 402 on the latest check (${cell(o.latest_check)}) with no payment terms Lowdown could read.`);
+  for (const p of arr(r.packages).slice(0, 5)) {
+    const info = obj(p?.npm) ?? obj(p?.pypi);
+    if (!info) continue;
+    const label = `${cell(p?.registry)} \`${cell(p?.name)}\``;
+    if (str(info.not_found_since)) items.push(`Package ${label}: 404 since ${cell(info.not_found_since)}.`);
+    else if (info.latest_deprecated === true) items.push(`Package ${label}: latest version marked deprecated.`);
+    else if (info.declared_is_latest === false) items.push(`Package ${label}: declared version ${cell(p?.declared_version)} is not the latest (${cell(info.latest)}).`);
+  }
+  const out = ['## Recorded facts an operator may want to look at', ''];
+  if (!items.length) out.push('- Nothing below differs from the Registry declaration, is missing at a standard card path, or answered with HTTP 402.');
+  else out.push(...items.map((i) => `- ${i}`));
+  out.push('- Details and dates are in the sections below.', '');
+  return out;
+}
+
+function paymentSection(r: J, p402: Platform402 | null): string[] {
   const p = obj(r.payment);
   const out = ['## Payment (HTTP 402)', ''];
   const o = obj(p?.observed);
-  if (!o) out.push('- Not recorded on Lowdown\'s checks.');
-  else {
+  if (p402) out.push(`- ${platformLine(p402)}`);
+  if (!o) {
+    if (!p402) out.push('- Not recorded on Lowdown\'s checks.');
+  } else {
     out.push(`- Latest check (${cell(o.latest_check)}): ${o.payment_required ? 'answered with HTTP 402' : 'no HTTP 402'}.`);
+    if (o.payment_required === true && !hasTerms(o) && !p402) out.push('  - No payment terms Lowdown could read in that answer.');
     for (const rm of arr(o.remotes).slice(0, 3)) {
       const opts = arr(rm?.options).slice(0, 3).map((x) => [x?.scheme, x?.network, x?.asset, x?.amount].filter((v) => v !== undefined && v !== null).map((v) => cell(v, 60)).join(' '));
       out.push(`  - \`${cell(rm?.remote_host ?? 'remote')}\`: ${cell(rm?.protocol ?? 'terms recorded')}${opts.length ? ` — ${opts.join('; ')}` : ''}`);
@@ -167,10 +245,12 @@ export interface OperatorReportInput {
   response: unknown;
   /** 보고서를 만든 날 (UTC, YYYY-MM-DD) */
   day: string;
+  /** 최근 30일 마지막 402 가 호스팅 플랫폼 차단이었으면 그 사실(비공개 관측에서 읽음). 없거나 읽지 않았으면 null */
+  platform402?: Platform402 | null;
 }
 
 /** 조회 응답 → Markdown. 응답에 Registry 이름이 없으면 예외 */
-export function renderOperatorReport({ response, day }: OperatorReportInput): string {
+export function renderOperatorReport({ response, day, platform402 = null }: OperatorReportInput): string {
   const r = obj(response);
   if (!r) throw new Error('lookup response is not an object');
   if (str(r.error)) throw new Error(`lookup answered with an error: ${cell(r.error)}`);
@@ -182,16 +262,17 @@ export function renderOperatorReport({ response, day }: OperatorReportInput): st
     '',
     `Prepared ${day} (UTC) from Lowdown's public record${retrieved ? ` (retrieved ${retrieved})` : ''}. These are dated facts as Lowdown recorded them, not a score, a review or a judgment about the server.`,
     '',
+    ...lookFirstSection(r, platform402),
     ...statusSection(r),
     ...declaredSection(r),
     ...changesSection(r),
-    ...paymentSection(r),
+    ...paymentSection(r, platform402),
     ...packagesSection(r),
     '## Check or correct this record',
     '',
     `- Server page: ${pageUrl(name)}`,
     `- Same data as JSON: ${SITE}/api/reputation/mcp:${name}`,
-    `- Something wrong or missing? Reply to this message, or send it to ${SITE}/api/feedback.`,
+    `- Something wrong or missing? Reply to this message, or use the message box on the server page: ${SITE}/servers/${name}#operator`,
     `- Data: https://github.com/PetShopBros/lowdown-data (CC BY 4.0). Method and definitions: ${SITE}/llms.txt`,
     '',
   ];

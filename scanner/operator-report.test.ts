@@ -96,6 +96,51 @@ describe('운영자 관측 요약', () => {
     assert.throws(() => renderOperatorReport({ response: null, day: '2026-11-15' }), /not an object/);
   });
 
+  test('맨 위 요약(12/5): 아래 절의 사실 중 손볼 만한 것만, 판정 낱말 없음', () => {
+    const md = renderOperatorReport({ response: sample, day: '2026-11-15' });
+    const top = md.split('## Daily checks')[0]!;
+    assert.match(top, /## Recorded facts an operator may want to look at/);
+    assert.match(top, /- Version: the MCP Registry declares `1\.0\.7` and the server sent `1\.0\.0` \(different on every comparable check in the last 30 days\)\./);
+    assert.match(top, /Cards not found or not readable at the standard paths: `https:\/\/google-trends\.api\.trendsmcp\.ai\/mcp\/server-card` http_error \(HTTP 400\)\./);
+    assert.match(top, /Tool definitions changed on 5 days of 29 compared days \(last 2026-11-07\)\./);
+    assert.match(top, /Package npm `@x\/y`: declared version 1\.0\.0 is not the latest \(1\.1\.0\)\./);
+    assert.doesNotMatch(top, /HTTP 402/); // 결제 조건을 밝힌 402 는 요약에 넣지 않는다
+    assert.ok(md.indexOf('## Recorded facts') < md.indexOf('## Daily checks'));
+    assert.doesNotMatch(top, /\b(risky|unsafe|trustworthy|recommend\w*|should|must)\b/i);
+  });
+
+  test('맨 위 요약: 버전이 어느 날부터 맞으면 그 날짜와 "그 전에는 맞지 않았거나 비교 못 함"', () => {
+    const r = { resolved_target: 'mcp:com.crosbynews/weather', scanner: { declared_vs_observed: { declared_version: '1.10.0', observed_server_version: '1.10.0', since: { version: { match: true, state_since: '2026-11-18' } } } } };
+    const md = renderOperatorReport({ response: r, day: '2026-12-04' });
+    assert.match(md, /- Version: the Registry declaration and the server have matched since 2026-11-18; before that date they did not match or could not be compared\./);
+  });
+
+  test('호스팅 플랫폼 402: 요약과 결제 절에 "결제 요청이 아님", 이상한 사유 문자열은 빼기', () => {
+    const r = { resolved_target: 'mcp:a.b/c', payment: { observed: { latest_check: '2026-12-04', payment_required: true, remotes: [] } } };
+    const md = renderOperatorReport({ response: r, day: '2026-12-05', platform402: { day: '2026-12-04', platform: 'vercel', reason: 'DEPLOYMENT_DISABLED' } });
+    const line = 'HTTP 402 on 2026-12-04 came from the hosting platform Vercel (reason `DEPLOYMENT_DISABLED`), not from a payment request by this server.';
+    assert.equal(md.split(line).length - 1, 2, '요약 1 + 결제 절 1');
+    assert.doesNotMatch(md, /no payment terms Lowdown could read/);
+    const odd = renderOperatorReport({ response: { resolved_target: 'mcp:a.b/c' }, day: '2026-12-05', platform402: { day: '2026-12-01', platform: 'zzz', reason: 'bad reason <x>' } });
+    assert.match(odd, /HTTP 402 on 2026-12-01 came from the hosting platform, not from a payment request by this server\./);
+    assert.doesNotMatch(odd, /bad reason/);
+    assert.doesNotMatch(odd, /Not recorded on Lowdown's checks/);
+  });
+
+  test('402 인데 읽을 수 있는 결제 조건이 없으면 그렇게 적는다(플랫폼 정보 없을 때)', () => {
+    const r = { resolved_target: 'mcp:a.b/c', payment: { observed: { latest_check: '2026-12-04', payment_required: true, remotes: [] } } };
+    const md = renderOperatorReport({ response: r, day: '2026-12-05' });
+    assert.match(md, /- HTTP 402 on the latest check \(2026-12-04\) with no payment terms Lowdown could read\./);
+    assert.match(md, /  - No payment terms Lowdown could read in that answer\./);
+  });
+
+  test('손볼 것이 없으면 한 줄, 정정 안내는 서버 페이지 메시지 상자', () => {
+    const md = renderOperatorReport({ response: { resolved_target: 'mcp:a.b/c' }, day: '2026-12-05' });
+    assert.match(md, /- Nothing below differs from the Registry declaration, is missing at a standard card path, or answered with HTTP 402\./);
+    assert.match(md, /use the message box on the server page: https:\/\/lowdown-proxy\.vercel\.app\/servers\/a\.b\/c#operator/);
+    assert.doesNotMatch(md, /api\/feedback/);
+  });
+
   test('6건 이상이면 개수와 "latest 5 shown"', () => {
     const changes = Array.from({ length: 7 }, (_, i) => ({ on: `2026-11-0${i + 1}`, kind: 'version', old: '1', new: '2' }));
     const md = renderOperatorReport({ response: { resolved_target: 'mcp:a.b/c', registry: { changes_30d: changes } }, day: '2026-11-15' });
