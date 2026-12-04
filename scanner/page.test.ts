@@ -39,7 +39,15 @@ describe('서버 기록 페이지', () => {
     const { renderServerPage } = await load();
     const p = renderServerPage('ai.trendsmcp/google-trends', api())!;
     assert.equal(p.noindex, false);
-    assert.match(p.html, /<title>ai\.trendsmcp\/google-trends MCP server: daily status and tool changes \| Lowdown<\/title>/);
+    // 12/5 Bing: 제목 65자, 설명 155자 이내
+    assert.match(p.html, /<title>ai\.trendsmcp\/google-trends MCP server status and tool changes<\/title>/);
+    const desc = p.html.match(/<meta name="description" content="([^"]*)">/)![1]!;
+    assert.ok(desc.length <= 160 && desc.length >= 50, `description length ${desc.length}`);
+    assert.match(desc, /^Answered initialize and tools\/list on all 21 daily checks[\s\S]*…$/);
+    const m = (await load()) as unknown as { serverTitle: (n: string) => string; metaDescription: (n: string, t: string) => string };
+    assert.equal(m.serverTitle('a.b/c'), 'a.b/c MCP server status and tool changes | Lowdown');
+    assert.equal(m.serverTitle('io.github.someone-with-a-long-name/very-long-server-name-here'), 'io.github.someone-with-a-long-name/very-long-server-name-here MCP server record');
+    assert.match(m.metaDescription('a.b/c', ''), /^Lowdown's daily record of the a\.b\/c MCP server/);
     assert.match(p.html, /<p class="lead">Answered initialize and tools\/list on all 21 daily checks/);
     assert.match(p.html, /<h2>Does it respond\?<\/h2>/);
     assert.match(p.html, /<h2>Does it require authentication\?<\/h2>[\s\S]*did not return HTTP 401\/403 on any of the 21 observed days/);

@@ -322,6 +322,37 @@ export function interestBlock(name: string, clicked: boolean, feedUrl: string | 
   );
 }
 
+// 서버 페이지 제목·설명 길이 (2026-12-05, 이반 승인): Bing Webmaster URL Inspection 이 "Title too long"·"Meta Description too long or too short" 로 표시.
+//   Bing 권장 제목 약 65자, 설명 160자 이하. 제목은 넘치면 " | Lowdown" → "MCP server record" 순으로 줄인다.
+//   설명은 기록 첫 문단(message)을 단어 단위로 155자 안에서 자르고 "…". 비었거나 너무 짧으면 고정 문장으로 채운다. 페이지 본문은 그대로.
+export const TITLE_MAX = 65;
+export const DESCRIPTION_MAX = 155;
+const DESCRIPTION_MIN = 50;
+
+export function serverTitle(name: string): string {
+  const full = `${name} MCP server status and tool changes | Lowdown`;
+  if (full.length <= TITLE_MAX) return full;
+  const noBrand = `${name} MCP server status and tool changes`;
+  if (noBrand.length <= TITLE_MAX) return noBrand;
+  return `${name} MCP server record`;
+}
+
+function clip(t: string, max: number): string {
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+export function metaDescription(name: string, text: string): string {
+  let t = text.replace(/\s+/g, " ").trim();
+  if (t.length < DESCRIPTION_MIN) {
+    const base = `Lowdown's daily record of the ${name} MCP server: whether it answers initialize and tools/list, authentication, and tool definition changes.`;
+    t = t ? `${t} ${base}` : base;
+  }
+  return clip(t, DESCRIPTION_MAX);
+}
+
 // 운영자 메시지 상자 (2026-12-05, 이반 승인): 제목 바로 아래, 관찰 기록이 있는 서버만.
 //   11/25 안내 단락은 페이지 아래쪽 회색 글씨라 보이지 않았다(ChatGPT 링크로 들어온 운영자 추정 방문자 대부분이 페이지 하나만 보고 나감).
 //   GitHub 계정 없이 페이지에서 바로 보낸다: 일반 양식 POST → /api/feedback(kind=operator_message) → 같은 페이지 ?sent=1 로 돌아옴. 자바스크립트 없음.
@@ -499,8 +530,8 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   );
 
   const html = shell({
-    title: `${name} MCP server: daily status and tool changes | Lowdown`,
-    description: message,
+    title: serverTitle(name),
+    description: metaDescription(name, message),
     canonical,
     noindex,
     body: parts.join("\n"),
