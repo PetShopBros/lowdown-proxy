@@ -4,8 +4,6 @@ name: indexnow
 #   수동 mode=all: 사이트맵 전부(처음 한 번, 또는 크게 바뀐 뒤).
 # 매일 13:23 KST (UTC 04:23): 본 관찰(10:17)·report·pages 뒤. 키는 공개 값이라 secrets 없음.
 on:
-  schedule:
-    - cron: '23 4 * * *'
   workflow_dispatch:
     inputs:
       mode:
