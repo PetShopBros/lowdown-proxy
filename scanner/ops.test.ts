@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgeDb, judgeRuns, renderMarkdown, unrecovered, type RunLike, type WorkflowCheck } from './ops-lib.ts';
+import { contentRangeTotal, judgeDb, judgeRuns, operatorMessagesLine, renderMarkdown, unrecovered, type RunLike, type WorkflowCheck } from './ops-lib.ts';
+
+test('운영자 메시지 건수: Content-Range 에서 전체 수, 공개 이슈 줄은 건수만', () => {
+  assert.equal(contentRangeTotal('0-0/5'), 5);
+  assert.equal(contentRangeTotal('*/0'), 0);
+  assert.equal(contentRangeTotal(null), null);
+  assert.equal(contentRangeTotal('0-0/*'), null);
+  assert.match(operatorMessagesLine(3), /운영자 메시지 \(최근 24시간\): 3건/);
+  assert.match(operatorMessagesLine(null), /확인 실패/);
+});
 
 const now = new Date('2026-11-08T03:37:00Z');
 const R = (created_at: string, conclusion: string | null, status = 'completed'): RunLike => ({ created_at, completed_at: status === 'completed' ? created_at : null, status, conclusion });

@@ -93,6 +93,10 @@ th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid var(--line);ve
 .menu{display:flex;flex-wrap:wrap;gap:.3em .9em;margin:.6em 0 1em;padding:.5em 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:.92rem}
 .menu a[aria-current]{color:var(--fg);font-weight:600;text-decoration:none}
 .chk{border-bottom:1px solid var(--line);padding:.5em 0}.chk p{margin:.2em 0}.chk ul{margin:.2em 0;font-size:.92rem}
+.op{border:1px solid var(--line);border-radius:8px;padding:.7em .9em;margin:1em 0}.op p{margin:.2em 0 .5em}
+.op textarea,.op input[type=text]{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.4em .6em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);margin:.2em 0 .5em}
+.op label{font-size:.92rem}.op button{font:inherit;padding:.4em 1em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--link);cursor:pointer}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .pick{display:block;user-select:all;-webkit-user-select:all;border:1px solid var(--line);border-radius:6px;padding:.5em .7em;margin:.3em 0 .8em;font-size:.88rem;word-break:break-all}`;
 
 function shell(o: { title: string; description: string; canonical: string; noindex: boolean; body: string; feed?: string }): string {
@@ -318,7 +322,42 @@ export function interestBlock(name: string, clicked: boolean, feedUrl: string | 
   );
 }
 
-export function renderServerPage(name: string, j: Record<string, any>, opts: { interest?: boolean } = {}): { html: string; noindex: boolean } | null {
+// 운영자 메시지 상자 (2026-12-05, 이반 승인): 제목 바로 아래, 관찰 기록이 있는 서버만.
+//   11/25 안내 단락은 페이지 아래쪽 회색 글씨라 보이지 않았다(ChatGPT 링크로 들어온 운영자 추정 방문자 대부분이 페이지 하나만 보고 나감).
+//   GitHub 계정 없이 페이지에서 바로 보낸다: 일반 양식 POST → /api/feedback(kind=operator_message) → 같은 페이지 ?sent=1 로 돌아옴. 자바스크립트 없음.
+//   문구 규칙(11/25 "가격·무료 문구 없음, 명령문 없음")은 12/5 이반이 완화: 질문형·free 허용. 판정·보증 문구는 여전히 없음.
+//   hp(website) 칸은 사람 눈에 안 보이는 자동 제출 거름 칸. 연락처는 선택, 회신에만 쓰고 공개하지 않음(/privacy).
+export const OPERATOR_NOTE_MAX = 1000;
+export const OPERATOR_CONTACT_MAX = 200;
+export function operatorBox(name: string, sent: "ok" | "error" | null): string {
+  if (sent === "ok") {
+    return (
+      `<section class="op" id="operator"><p><strong>Message received.</strong> Thank you. If you left a contact, the reply goes there; ` +
+      `a report request is answered with the report.</p></section>`
+    );
+  }
+  return (
+    `<section class="op" id="operator">` +
+    (sent === "error" ? `<p><strong>The message was not sent.</strong> Please try again, or use the GitHub link below.</p>` : "") +
+    `<p><strong>Run this server?</strong> Request a free report of what Lowdown has recorded about it ` +
+    `(daily checks, tool definition changes, MCP Registry comparison), or tell us if something on this page looks wrong.</p>` +
+    `<form action="/api/feedback" method="post">` +
+    `<input type="hidden" name="kind" value="operator_message">` +
+    `<input type="hidden" name="target" value="${esc(name)}">` +
+    `<label for="op-note">Message</label>` +
+    `<textarea id="op-note" name="note" rows="3" maxlength="${OPERATOR_NOTE_MAX}" required placeholder="What would you like in the report, or what looks wrong?"></textarea>` +
+    `<label for="op-contact">Email or GitHub handle (optional, only to reply)</label>` +
+    `<input type="text" id="op-contact" name="contact" maxlength="${OPERATOR_CONTACT_MAX}">` +
+    `<div class="hp" aria-hidden="true"><label for="op-website">Leave this empty</label><input type="text" id="op-website" name="website" tabindex="-1" autocomplete="off"></div>` +
+    `<p><label><input type="checkbox" name="operator" value="yes"> I operate this server</label></p>` +
+    `<button type="submit">Send</button></form>` +
+    `<p class="muted">Lowdown stores no IP address. A contact you give is used only to reply and is never published (<a href="${SITE}/privacy">privacy</a>). ` +
+    `Or open a <a href="${esc(OPERATOR_REPORT_URL)}">GitHub issue</a>. The report is built only from public records.</p>` +
+    `</section>`
+  );
+}
+
+export function renderServerPage(name: string, j: Record<string, any>, opts: { interest?: boolean; sent?: "ok" | "error" | null } = {}): { html: string; noindex: boolean } | null {
   const st = j.status && typeof j.status === "object" ? j.status : null;
   const reg = j.registry && typeof j.registry === "object" ? j.registry : null;
   const inRegistry = reg && (reg.listed === true || reg.removed_at);
@@ -332,6 +371,7 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   parts.push(`<p class="muted"><a href="${SITE}/servers">MCP servers observed by Lowdown</a></p>`);
   parts.push(`<h1>${esc(name)} MCP server: daily status and tool changes</h1>`);
   parts.push(`<p class="lead">${esc(message)}</p>`);
+  if (st) parts.push(operatorBox(name, opts.sent ?? null));
   // 메뉴 줄 (2026-12-03): 같은 기록을 질문별로 나눈 페이지(?menu=). 링크라서 자바스크립트 없이 사람·AI 모두 따라간다.
   if (st) parts.push(menuNav(name, null), checkServerLine(name));
   const lookupTop = typeof j.source?.lookup === "string" && j.source.lookup.startsWith(SITE) ? j.source.lookup : `${SITE}/api/reputation/mcp:${name}`;
@@ -367,15 +407,7 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
         `Markdown: <code>${esc(badgeMd)}</code></p>`,
     );
   }
-  // 운영자 리포트 창구 안내 (2026-11-25): 관찰 기록이 있는 서버만. 설명문 한 단락, 가격·무료 문구 없음, 명령문 없음(AI 독자에게 말을 거는 형태 금지).
-  if (st) {
-    parts.push(
-      `<p class="muted">Operator report: the operator of this server can request a report that summarizes Lowdown's public records of it ` +
-        `(daily check history, tool definition changes, comparison with the MCP Registry). ` +
-        `Requests go through a <a href="${esc(OPERATOR_REPORT_URL)}">GitHub issue</a>, and the report is posted as a comment on that issue. ` +
-        `It is built only from public records.</p>`,
-    );
-  }
+  // 운영자 리포트 창구 안내(2026-11-25 단락)는 2026-12-05 제목 아래 operatorBox 로 옮김.
 
   parts.push(`<h2>Does it respond?</h2>`);
   if (st) {
@@ -708,13 +740,14 @@ export function renderPrivacy(): string {
     noindex: false,
     body:
       `<h1>Privacy policy</h1>` +
-      `<p class="muted">Effective 2026-11-19 (previous version 2026-11-05, which did not state how records relate to a person or why they are kept). Applies to ${esc(SITE)} (lookup API, server pages, discovery files, status and agent pages) and the remote MCP server at ${esc(SITE)}/mcp. Operated by ART2META (Republic of Korea).</p>` +
+      `<p class="muted">Effective 2026-12-05 (previous versions: 2026-11-19, which did not cover operator messages; 2026-11-05, which did not state how records relate to a person or why they are kept). Applies to ${esc(SITE)} (lookup API, server pages, discovery files, status and agent pages) and the remote MCP server at ${esc(SITE)}/mcp. Operated by ART2META (Republic of Korea).</p>` +
       `<h2>What Lowdown records</h2><ul>` +
       `<li><strong>Requests:</strong> the path and query of each request (for example the server name you looked up and the menu you chose), the HTTP method, the User-Agent header, the Referer header, and the time.</li>` +
       `<li><strong>Lookups:</strong> the lookup target or the Find conditions (including the words given in <code>does</code>), the User-Agent, the <code>ref</code> tag (for example <code>mcp</code> for the remote MCP server), the menu, and the kind of answer returned.</li>` +
       `<li><strong>Remote MCP calls:</strong> for each JSON-RPC message sent to <code>/mcp</code>, the method (for example <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>), the tool name and menu, whether it succeeded and the error code if not, the response time, the protocol version, the client name and version your MCP client declares in <code>initialize</code>, the optional <code>x-agent-id</code> header, and the User-Agent. Tool argument values are not stored in this record.</li>` +
       `<li><strong>Reported interactions:</strong> only if you call the reporting endpoint or the local proxy reports for you: the identifiers and outcome you send.</li>` +
-      `<li><strong>Feedback:</strong> only what you send to the feedback endpoint.</li></ul>` +
+      `<li><strong>Feedback:</strong> only what you send to the feedback endpoint.</li>` +
+      `<li><strong>Operator messages:</strong> only if you send the message form on a server page: the server name, your message, whether you said you operate the server, the contact you chose to give (optional), the User-Agent and the time. The contact is used only to reply to you and is never published.</li></ul>` +
       `<h2>What Lowdown does not record</h2><ul>` +
       `<li>IP addresses. Lowdown does not store them.</li>` +
       `<li>Cookies, accounts, or sign-in data. Lowdown has no accounts and sets no cookies.</li>` +
@@ -724,7 +757,7 @@ export function renderPrivacy(): string {
       `<p>Lowdown publishes aggregates computed from these records: <a href="${SITE}/status.json">/status.json</a> (operating counts, updated hourly) and <a href="${SITE}/agents">/agents</a> (visits in the last 30 days grouped by the name a client declares in its User-Agent, with days seen, visit and request counts, path kinds, and remote MCP stages). Names are shown as declared, not as verified identities. Requests made by AI assistants on behalf of a person (for example Claude-User) are counted only in totals. To have a declared name removed from /agents, open a <a href="https://github.com/PetShopBros/lowdown-proxy/issues">GitHub issue</a> or write to the address below.</p>` +
       `<p>The public dataset contains Scanner observations and Registry records, not request records.</p>` +
       `<h2>Retention</h2>` +
-      `<p>Records are kept without a fixed deletion date. Lowdown is a long-term record, and later counts of how it is used are computed from these records. Individual records are never published or sold (see above).</p><h2>Your choices</h2><p>Records carry no identifier that links them to a person: no IP address, account, cookie or device ID. For that reason Lowdown cannot find or delete the records of a particular person. If you do not want a lookup to be recorded, use the public dataset at <a href="https://github.com/PetShopBros/lowdown-data">PetShopBros/lowdown-data</a>, which contains the same Scanner observations and can be read without contacting Lowdown. To have a declared client name removed from <a href="${esc(SITE)}/agents">/agents</a>, use the contact below.</p>` +
+      `<p>Records are kept without a fixed deletion date. Lowdown is a long-term record, and later counts of how it is used are computed from these records. Individual records are never published or sold (see above).</p><h2>Your choices</h2><p>Records carry no identifier that links them to a person: no IP address, account, cookie or device ID. For that reason Lowdown cannot find or delete the records of a particular person. The exception is an operator message that includes a contact: to have it deleted, use the contact below. If you do not want a lookup to be recorded, use the public dataset at <a href="https://github.com/PetShopBros/lowdown-data">PetShopBros/lowdown-data</a>, which contains the same Scanner observations and can be read without contacting Lowdown. To have a declared client name removed from <a href="${esc(SITE)}/agents">/agents</a>, use the contact below.</p>` +
       `<h2>Service providers</h2>` +
       `<p>Lowdown runs on Vercel (hosting) and Supabase (database). They process requests under their own terms and may keep operational logs, including IP addresses, as their own services do.</p>` +
       `<h2>Contact</h2>` +
@@ -1514,7 +1547,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!r.ok) return res.status(404).send("Not found");
     const jj = (await r.json()) as Record<string, any>;
     const menuHtml = menu ? renderMenuPage(name, menu, jj) : null;
-    const page = menu ? (menuHtml ? { html: menuHtml, noindex: true } : null) : renderServerPage(name, jj, { interest: req.query.interest === "alerts" });
+    const page = menu ? (menuHtml ? { html: menuHtml, noindex: true } : null) : renderServerPage(name, jj, { interest: req.query.interest === "alerts", sent: req.query.sent === "1" ? "ok" : req.query.sent === "0" ? "error" : null });
     if (!page) {
       status = 404;
       body = "Not found";

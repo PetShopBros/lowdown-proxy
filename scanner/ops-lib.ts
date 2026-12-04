@@ -51,6 +51,16 @@ export const DB_CHECKS: DbCheck[] = [
   { id: 'db/edge_hits', kind: 'db', table: 'edge_hits', column: 'created_at', maxAgeHours: 3 },
 ];
 
+// 운영자 메시지 건수 (2026-12-05): 공개 이슈에는 건수만 적는다(내용·연락처·서버 이름 없음). 내용은 SQL 로 본다.
+/** PostgREST Content-Range("0-0/5", "*\/0") → 전체 건수. 모르면 null. */
+export function contentRangeTotal(h: string | null): number | null {
+  const m = h ? /\/(\d+)$/.exec(h.trim()) : null;
+  return m ? Number(m[1]) : null;
+}
+export function operatorMessagesLine(n: number | null): string {
+  return `\n\n운영자 메시지 (최근 24시간): ${n === null ? '확인 실패' : `${n}건`} · 내용은 비공개, SQL 로 확인(supabase/2026-12-05_operator_messages.sql 맨 아래)\n`;
+}
+
 export interface RunLike {
   created_at: string; // 실행(또는 작업) 시작
   completed_at: string | null;

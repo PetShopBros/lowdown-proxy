@@ -55,6 +55,43 @@ export function parseFeedback(body: unknown): FeedbackParse {
   return { ok: true, row: { target, menu, useful, missing, note } };
 }
 
+// ── 운영자 메시지 (2026-12-05) — 서버 페이지의 양식(application/x-www-form-urlencoded, kind=operator_message) ──
+//   저장: lowdown_feedback(kind='operator_message', useful=null). 메시지·연락처는 저장만, 공개·응답에 다시 내보내지 않는다. IP 없음.
+//   양식 제출은 303 으로 그 서버 페이지(?sent=1 / ?sent=0)에 돌려보낸다. website 칸(사람에게 안 보임)이 채워지면 저장하지 않고 성공처럼 돌려보낸다.
+//   하루 상한 OPERATOR_DAILY_CAP. 서버 이름 규칙은 api/page.ts 의 NAME_RE 와 같다(API 파일끼리 import 하지 않음).
+export const OPERATOR_DAILY_CAP = 50;
+export const OPERATOR_NOTE_MAX = 1000;
+export const OPERATOR_CONTACT_MAX = 200;
+const SERVER_NAME_RE = /^[A-Za-z0-9._~-]{1,200}\/[A-Za-z0-9._~-]{1,200}$/;
+
+export type OperatorParse =
+  | { ok: true; name: string; spam: boolean; row: { kind: "operator_message"; target: string; note: string; contact: string | null; is_operator: boolean } }
+  | { ok: false; name: string | null; error: string };
+
+const oneLine = (v: string) => v.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+const keepLines = (v: string) => v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim();
+
+export function parseOperatorMessage(body: unknown): OperatorParse {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, name: null, error: "body must be a form or JSON object" };
+  const b = body as Record<string, unknown>;
+  const str = (k: string) => (Array.isArray(b[k]) ? (b[k] as unknown[])[0] : b[k]);
+  const target = str("target");
+  const name = typeof target === "string" && SERVER_NAME_RE.test(target) ? target : null;
+  if (!name) return { ok: false, name: null, error: "target must be a server name like com.example/server" };
+  const rawNote = str("note");
+  const note = typeof rawNote === "string" ? keepLines(rawNote) : "";
+  if (note.length === 0) return { ok: false, name, error: "note is empty" };
+  if (note.length > OPERATOR_NOTE_MAX) return { ok: false, name, error: `note is longer than ${OPERATOR_NOTE_MAX} characters` };
+  const rawContact = str("contact");
+  const contact = typeof rawContact === "string" ? oneLine(rawContact) : "";
+  if (contact.length > OPERATOR_CONTACT_MAX) return { ok: false, name, error: `contact is longer than ${OPERATOR_CONTACT_MAX} characters` };
+  const website = str("website");
+  const spam = typeof website === "string" && website.trim().length > 0;
+  return { ok: true, name, spam, row: { kind: "operator_message", target: `mcp:${name}`, note, contact: contact.length ? contact : null, is_operator: str("operator") === "yes" } };
+}
+
+export const sentPath = (name: string, ok: boolean) => `/servers/${name}?sent=${ok ? "1" : "0"}#operator`;
+
 export const FEEDBACK_FORMAT = {
   method: "POST",
   content_type: "application/json",
@@ -105,13 +142,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   let body: unknown = req.body;
-  if (typeof body === "string") {
+  if (typeof body === "string" && (header(req, "content-type", 200) ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded")) {
+    body = Object.fromEntries(new URLSearchParams(body)); // 양식 본문이 문자열로 올 때(보통은 Vercel 이 객체로 풀어 줌)
+  } else if (typeof body === "string") {
     try {
       body = JSON.parse(body);
     } catch {
       return res.status(400).json(apiError("invalid_body", "body must be JSON", { format: FEEDBACK_FORMAT }));
     }
   }
+  // 운영자 메시지(서버 페이지 양식). 양식이면 303 으로 페이지에 돌려보내고, JSON 이면 JSON 으로 답한다.
+  if (body && typeof body === "object" && !Array.isArray(body) && (body as Record<string, unknown>).kind === "operator_message") {
+    const isForm = (header(req, "content-type", 200) ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded");
+    const op = parseOperatorMessage(body);
+    const done = (ok: boolean, status: number, code: string, message: string) => {
+      if (isForm && op.name) {
+        res.setHeader("Location", sentPath(op.name, ok));
+        return res.status(303).end();
+      }
+      return ok ? res.status(201).json({ ok: true }) : res.status(status).json(apiError(code, message));
+    };
+    if (!op.ok) return done(false, 400, "invalid_body", op.error);
+    if (op.spam) return done(true, 201, "", "");
+    const db = getSupabase();
+    if (!db) return done(false, 503, "temporarily_unavailable", "unavailable");
+    try {
+      const since = new Date();
+      since.setUTCHours(0, 0, 0, 0);
+      const { count, error: countError } = await db.from("lowdown_feedback").select("id", { count: "exact", head: true }).eq("kind", "operator_message").gte("created_at", since.toISOString());
+      if (countError) return done(false, 503, "temporarily_unavailable", "unavailable");
+      if ((count ?? 0) >= OPERATOR_DAILY_CAP) return done(false, 429, "rate_limited", "daily limit reached");
+      const { error } = await db.from("lowdown_feedback").insert({ ...op.row, user_agent: header(req, "user-agent", 300) } as never);
+      if (error) return done(false, 503, "temporarily_unavailable", "unavailable");
+      return done(true, 201, "", "");
+    } catch (err) {
+      console.error(err);
+      return done(false, 503, "temporarily_unavailable", "unavailable");
+    }
+  }
+
   const parsed = parseFeedback(body);
   if (!parsed.ok) return res.status(400).json(apiError("invalid_body", parsed.error, { format: FEEDBACK_FORMAT }));
 

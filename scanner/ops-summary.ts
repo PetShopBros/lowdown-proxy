@@ -6,7 +6,7 @@
 // env: GITHUB_TOKEN, GITHUB_REPOSITORY, LOWDOWN_SUPABASE_URL, LOWDOWN_SCANNER_KEY, (GITHUB_STEP_SUMMARY)
 import { appendFileSync } from 'node:fs';
 import { supabaseHeaders } from './lib.ts';
-import { DB_CHECKS, WORKFLOW_CHECKS, judgeDb, judgeRuns, renderMarkdown, unrecovered, type CheckRow, type RunLike } from './ops-lib.ts';
+import { DB_CHECKS, WORKFLOW_CHECKS, contentRangeTotal, judgeDb, judgeRuns, operatorMessagesLine, renderMarkdown, unrecovered, type CheckRow, type RunLike } from './ops-lib.ts';
 
 const ISSUE_TITLE = '운영 상태 (자동 갱신)';
 const dryRun = process.argv.includes('--dry-run');
@@ -86,7 +86,18 @@ async function main(): Promise<void> {
     }
   }
 
-  const md = renderMarkdown(rows, now);
+  // 운영자 메시지 건수(최근 24시간). 실패해도 요약은 계속.
+  let opMessages: number | null = null;
+  try {
+    const qs = new URLSearchParams({ select: 'id', kind: 'eq.operator_message', created_at: `gte.${new Date(now.getTime() - 86_400_000).toISOString()}` });
+    const res = await fetch(`${url}/rest/v1/lowdown_feedback?${qs}`, { headers: supabaseHeaders(key, { Accept: 'application/json', Prefer: 'count=exact', Range: '0-0' }), signal: AbortSignal.timeout(30_000) });
+    if (res.ok || res.status === 206) opMessages = contentRangeTotal(res.headers.get('content-range'));
+    await res.body?.cancel();
+  } catch {
+    opMessages = null;
+  }
+
+  const md = renderMarkdown(rows, now) + operatorMessagesLine(opMessages);
   console.log(md);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
   for (const r of unrecovered(rows, now)) console.log(`::warning::unrecovered >24h: ${r.check_id} (${r.status} since ${r.failing_since})`);

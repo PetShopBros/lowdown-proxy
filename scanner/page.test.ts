@@ -58,15 +58,34 @@ describe('서버 기록 페이지', () => {
     assert.match(p.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   });
 
-  test('운영자 리포트 안내: 관찰 기록이 있으면 요청 링크 한 단락, 없으면 넣지 않는다, 가격·추적 문구 없음', async () => {
+  test('운영자 메시지 상자(12/5): 관찰 기록이 있으면 제목 아래 POST 양식, 없으면 넣지 않는다', async () => {
     const { renderServerPage } = await load();
     const p = renderServerPage('ai.trendsmcp/google-trends', api())!;
-    assert.match(p.html, /Operator report: the operator of this server can request a report/);
-    assert.match(p.html, /href="https:\/\/github\.com\/PetShopBros\/lowdown-proxy\/issues\/new\?template=operator-report\.yml"/);
-    const para = p.html.match(/Operator report:[\s\S]*?<\/p>/)![0];
-    assert.ok(!/utm_|free|price|paid|subscri/i.test(para), '가격·추적 문구 없음');
+    const box = p.html.match(/<section class="op" id="operator">[\s\S]*?<\/section>/)![0];
+    assert.ok(p.html.indexOf('id="operator"') < p.html.indexOf('class="menu"'), '메뉴 줄보다 위');
+    assert.match(box, /Run this server\?/);
+    assert.match(box, /<form action="\/api\/feedback" method="post">/);
+    assert.match(box, /name="kind" value="operator_message"/);
+    assert.match(box, /name="target" value="ai\.trendsmcp\/google-trends"/);
+    assert.match(box, /<textarea[^>]+name="note"[^>]+maxlength="1000" required/);
+    assert.match(box, /name="contact"/);
+    assert.match(box, /class="hp" aria-hidden="true">[\s\S]*name="website" tabindex="-1"/);
+    assert.match(box, /href="https:\/\/github\.com\/PetShopBros\/lowdown-proxy\/issues\/new\?template=operator-report\.yml"/);
+    assert.ok(!/<script|utm_|safe|trusted|verified|rating|score/i.test(box), '스크립트·추적·판정 문구 없음');
+    assert.ok(!p.html.includes('Operator report: the operator'), '아래쪽 옛 단락은 없음');
     const q = renderServerPage('io.github.x/y', api({ status: undefined, scanner: { observed: false } }))!;
-    assert.ok(!q.html.includes('Operator report:'));
+    assert.ok(!q.html.includes('id="operator"'));
+  });
+
+  test('운영자 메시지 상자: 보낸 뒤(sent=ok)는 양식 없이 받음 안내, 실패(error)는 안내 + 양식', async () => {
+    const { renderServerPage } = await load();
+    const render = renderServerPage as unknown as (n: string, j: Record<string, unknown>, o: Record<string, unknown>) => { html: string };
+    const ok = render('ai.trendsmcp/google-trends', api(), { sent: 'ok' }).html;
+    assert.match(ok, /Message received\./);
+    assert.ok(!/<form/.test(ok.match(/<section class="op"[\s\S]*?<\/section>/)![0]));
+    const err = render('ai.trendsmcp/google-trends', api(), { sent: 'error' }).html;
+    assert.match(err, /The message was not sent\./);
+    assert.match(err, /<form action="\/api\/feedback" method="post">/);
   });
 
   test('관찰 기록이 없으면 noindex, Registry 에도 없으면 null(404)', async () => {
