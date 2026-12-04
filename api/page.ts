@@ -119,11 +119,27 @@ ${o.body}
 /** GET /api/reputation 응답(JSON) → 서버 기록 페이지. 응답이 페이지를 만들 만하지 않으면 null(404). */
 // 인용 문구(2026-11-14): 조회 응답의 source.cite 가 이 서버 페이지의 ?ref=cite 주소를 담고 있을 때만 글자로 보여 준다.
 //   링크(<a>)로 걸지 않는다 — 크롤러가 따라가 인용 링크 접근이 부풀지 않게. 옛 형식(카드가 다시 만들어지기 전)이면 줄을 넣지 않는다.
-export function citeLine(name: string, j: Record<string, any>): string {
+function citeText(name: string, j: Record<string, any>): string | null {
   const cite = j.source && typeof j.source === "object" ? j.source.cite : null;
   const prefix = `Lowdown, ${SITE}${pagePath(name)}?ref=cite, retrieved `;
-  if (typeof cite !== "string" || !cite.startsWith(prefix) || cite.length > 400) return "";
-  return `<p class="muted">Cite this record: <code>${esc(cite)}</code></p>`;
+  if (typeof cite !== "string" || !cite.startsWith(prefix) || cite.length > 400) return null;
+  return cite;
+}
+export function citeLine(name: string, j: Record<string, any>): string {
+  const cite = citeText(name, j);
+  return cite ? `<p class="muted">Cite this record: <code>${esc(cite)}</code></p>` : "";
+}
+// 출처 줄 (2026-12-05, 이반 승인): 제목·첫 문장 바로 아래에 항상. 사람·AI 모두에게 보이는 사실 문장(누가 기록했나·라이선스·인용 형식).
+//   AI 에게 지시하는 문장은 넣지 않는다 — Lowdown 은 도구 설명 안의 지시문을 콘텐츠 표시로 기록하므로 같은 일을 하지 않는다.
+//   인용 형식은 citeLine 과 같은 규칙(새 형식 source.cite 일 때만). 바닥글의 인용 줄은 이 줄로 옮겼다.
+export function sourceLine(name: string, j: Record<string, any>): string {
+  const cite = citeText(name, j);
+  return (
+    `<p class="muted" id="source">Source: Lowdown's dated record of its own observations of this server (not the server's official page). ` +
+    `Data under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.` +
+    (cite ? ` Cite this record: <code>${esc(cite)}</code>` : "") +
+    `</p>`
+  );
 }
 
 // ── Evidence Snapshot (2026-11-14): install-check 값을 표준 JSON 으로 페이지에 심는다 ──
@@ -402,6 +418,7 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   parts.push(`<p class="muted"><a href="${SITE}/servers">MCP servers observed by Lowdown</a></p>`);
   parts.push(`<h1>${esc(name)} MCP server: daily status and tool changes</h1>`);
   parts.push(`<p class="lead">${esc(message)}</p>`);
+  parts.push(sourceLine(name, j));
   if (st) parts.push(operatorBox(name, opts.sent ?? null));
   // 메뉴 줄 (2026-12-03): 같은 기록을 질문별로 나눈 페이지(?menu=). 링크라서 자바스크립트 없이 사람·AI 모두 따라간다.
   if (st) parts.push(menuNav(name, null), checkServerLine(name));
@@ -524,8 +541,7 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
     `<footer class="muted"><p>This page is Lowdown's record of observations, not the official page of this server. ` +
       `Lowdown checks a sample of MCP Registry servers once a day from one network location (POST initialize, then tools/list; no tool calls, no credentials). ` +
       `Each line is a recorded fact with a date, not a score or a judgment. A day without a check is not counted as a failure.</p>` +
-      `<p>Data: <a href="${esc(lookup)}">JSON for this server</a> · <a href="https://github.com/PetShopBros/lowdown-data">daily dataset (CC BY 4.0)</a> · <a href="${SITE}/llms.txt">llms.txt</a></p>` +
-      citeLine(name, j) +
+      `<p>Data: <a href="${esc(lookup)}">JSON for this server</a> · <a href="https://github.com/PetShopBros/lowdown-data">daily dataset (CC BY 4.0)</a> · <a href="${SITE}/llms.txt">llms.txt</a> · <a href="#source">how to cite</a></p>` +
       `</footer>`,
   );
 

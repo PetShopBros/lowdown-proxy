@@ -233,6 +233,20 @@ describe('인용 문구 (2026-11-14)', () => {
     const other = renderServerPage('ai.trendsmcp/google-trends', api({ source: { cite: cite.replace('google-trends', 'other') } }))!;
     assert.doesNotMatch(other.html, /Cite this record/);
   });
+
+  test('출처 줄 (2026-12-05): 제목·첫 문장 바로 아래 항상, 인용 형식은 같은 규칙, 바닥글에는 #source 링크만', async () => {
+    const { renderServerPage } = await load();
+    const cite = 'Lowdown, https://lowdown-proxy.vercel.app/servers/ai.trendsmcp/google-trends?ref=cite, retrieved 2026-12-05 (dataset: https://github.com/PetShopBros/lowdown-data, CC BY 4.0)';
+    const p = renderServerPage('ai.trendsmcp/google-trends', api({ source: { cite } }))!;
+    const src = p.html.indexOf('id="source"');
+    assert.ok(src > p.html.indexOf('class="lead"') && src < p.html.indexOf('id="operator"'), '첫 문장 뒤, 운영자 상자 앞');
+    assert.match(p.html, /id="source">Source: Lowdown's dated record of its own observations of this server \(not the server's official page\)\. Data under <a href="https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/">CC BY 4\.0<\/a>\. Cite this record: <code>Lowdown, /);
+    assert.equal((p.html.match(/Cite this record/g) ?? []).length, 1);
+    assert.match(p.html, /<footer[\s\S]*href="#source">how to cite<\/a>/);
+    const none = renderServerPage('ai.trendsmcp/google-trends', api())!;
+    assert.match(none.html, /id="source">Source: Lowdown's dated record[^<]*<a [^>]*>CC BY 4\.0<\/a>\.<\/p>/);
+    assert.doesNotMatch(none.html, /(must|should|please) cite/i);
+  });
 });
 
 // Evidence Snapshot (2026-11-14): install-check 값을 표준 JSON 블록으로, 원래 값 그대로, 기록 없으면 not_checked
