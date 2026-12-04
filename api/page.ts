@@ -1460,14 +1460,16 @@ export function renderSitemap(rows: ListRow[]): string {
 // /sitemap.xml 은 sitemap index. 하위: /sitemaps/pages.xml(고정 페이지) + /sitemaps/servers-N.xml(서버 5,000개씩, 자동으로 늘어남).
 // 배경: 목록을 MAX_LIST(10,000)로 잘라 sitemap 을 만들어 12,127개 중 약 2,100개 서버 페이지가 빠졌다(GPTBot 서버 상세 수집이 정확히 10,000에서 멈춤).
 // 포함: target_status_summary 의 서버(관측 기록이 있어 페이지가 열림) 중 이름 형식이 맞고, Registry 에서 deleted 가 아닌 것. target_id 순.
-// lastmod: 최신 일일 점검 날짜(latest_day)가 있을 때만(그날 페이지 내용이 갱신됨). 없으면 넣지 않는다.
+// lastmod (2026-12-05): 서버 카드의 마지막 변경일(server_cards.last_change_day — 도구 정의·Registry·패키지·연결 상태가 바뀐 날, scanner/last-change.ts).
+//   없으면 넣지 않는다. 예전엔 최신 점검일(latest_day)이라 바뀐 게 없어도 매일 새 날짜였다(Bing 은 lastmod 로 재크롤 순서를 정함).
 export const SITEMAP_PART_SIZE = 5_000; // 규격 상한 50,000 보다 작게
 const MAX_SITEMAP_ROWS = 500_000;
 export const STATIC_PAGES = ["/", "/servers", "/agents", "/privacy", "/terms"] as const;
 export type SitemapEntry = { loc: string; lastmod: string | null };
 
-/** 목록 → 중복 없는 서버 URL (target_id 순). deleted 와 이름 형식 밖은 뺀다. */
-export function sitemapEntries(rows: ListRow[], deleted: ReadonlySet<string> = new Set()): SitemapEntry[] {
+/** 목록 → 중복 없는 서버 URL (target_id 순). deleted 와 이름 형식 밖은 뺀다.
+ *  changes 를 주면 lastmod = 그 서버의 마지막 변경일(없으면 lastmod 없음). 주지 않으면 예전 방식(latest_day). */
+export function sitemapEntries(rows: ListRow[], deleted: ReadonlySet<string> = new Set(), changes?: ReadonlyMap<string, string>): SitemapEntry[] {
   const seen = new Set<string>();
   const out: SitemapEntry[] = [];
   for (const r of [...rows].sort((a, b) => (a.target_id < b.target_id ? -1 : a.target_id > b.target_id ? 1 : 0))) {
@@ -1477,7 +1479,7 @@ export function sitemapEntries(rows: ListRow[], deleted: ReadonlySet<string> = n
     const loc = `${SITE}${pagePath(n)}`;
     if (seen.has(loc)) continue;
     seen.add(loc);
-    out.push({ loc, lastmod: day(r.latest_day) });
+    out.push({ loc, lastmod: changes ? day(changes.get(r.target_id)) : day(r.latest_day) });
   }
   return out;
 }
@@ -1519,6 +1521,19 @@ async function deletedTargets(supabase: any): Promise<Set<string> | null> {
     if (r.error) return null;
     const rows = (r.data ?? []) as Array<{ target_id: string }>;
     for (const x of rows) out.add(x.target_id);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
+/** 서버 카드의 마지막 변경일(target_id → YYYY-MM-DD). 읽기 실패(열이 아직 없을 때 포함)면 빈 표 → lastmod 없이 낸다. */
+async function changeDays(supabase: any): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let from = 0; from < MAX_SITEMAP_ROWS; from += 1000) {
+    const r = await supabase.from("server_cards").select("target_id,last_change_day").not("last_change_day", "is", null).order("target_id", { ascending: true }).range(from, from + 999);
+    if (r.error) return new Map();
+    const rows = (r.data ?? []) as Array<{ target_id: string; last_change_day: string | null }>;
+    for (const x of rows) if (typeof x.last_change_day === "string") out.set(x.target_id, x.last_change_day);
     if (rows.length < 1000) break;
   }
   return out;
@@ -1613,9 +1628,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       path = "/sitemaps/pages.xml";
       body = renderUrlset(STATIC_PAGES.map((p) => ({ loc: `${SITE}${p}`, lastmod: null })));
     } else {
-      const [rows, deleted] = await Promise.all([listRows(supabase, MAX_SITEMAP_ROWS), deletedTargets(supabase)]);
+      const [rows, deleted, changes] = await Promise.all([listRows(supabase, MAX_SITEMAP_ROWS), deletedTargets(supabase), changeDays(supabase)]);
       if (!rows || !deleted) return unavailable();
-      const parts = sitemapParts(sitemapEntries(rows, deleted));
+      const parts = sitemapParts(sitemapEntries(rows, deleted, changes));
       if (which === null) {
         path = "/sitemap.xml";
         body = renderSitemapIndex(parts);

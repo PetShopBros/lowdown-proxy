@@ -21,6 +21,7 @@
 
 import { fetchRetry } from "./rest-retry.ts";
 import { needsBuild, type CardRow, type SummaryRow } from "./cards-resume.ts";
+import { lastChangeDay } from "./last-change.ts";
 
 process.env.LOWDOWN_CARD_BUILD = "1";
 const BASE = process.env.LOWDOWN_SUPABASE_URL ?? "";
@@ -121,10 +122,15 @@ export function cardColumns(body: Record<string, any>) {
   };
   const regChanges: any[] = Array.isArray(registry?.changes_30d) ? registry.changes_30d : [];
   const toolNames = toolNamesOf(scanner);
+  const changeCols = {
+    last_definition_change_day: defDays.length ? defDays[defDays.length - 1]! : null,
+    registry_last_change_day: lastDay(regChanges.map((c) => isoDay(c?.on))),
+    package_updated_day: lastDay(pkgs.map((p) => isoDay(p?.npm?.modified) ?? isoDay(p?.pypi?.latest_uploaded))),
+  };
   return {
     latest_state: typeof status?.state === "string" ? status.state : null,
     latest_day: isoDay(status?.latest_check),
-    last_definition_change_day: defDays.length ? defDays[defDays.length - 1] : null,
+    last_definition_change_day: changeCols.last_definition_change_day,
     tool_count: int(status?.tool_count) ?? int(scanner?.tools?.count),
     package_flag: packageFlag,
     registry_status: typeof body.registry?.status === "string" ? body.registry.status : null,
@@ -137,8 +143,10 @@ export function cardColumns(body: Record<string, any>) {
     tool_set_since: isoDay(scanner?.tools?.set_first_observed_at),
     registry_first_day: isoDay(registry?.first_recorded_at),
     registry_baseline: typeof registry?.recorded_since_baseline === "boolean" ? registry.recorded_since_baseline : null,
-    registry_last_change_day: lastDay(regChanges.map((c) => isoDay(c?.on))),
-    package_updated_day: lastDay(pkgs.map((p) => isoDay(p?.npm?.modified) ?? isoDay(p?.pypi?.latest_uploaded))),
+    registry_last_change_day: changeCols.registry_last_change_day,
+    package_updated_day: changeCols.package_updated_day,
+    // 사이트맵 lastmod·IndexNow 변경분 (2026-12-05): 위 셋 + 연결 상태가 바뀐 날 중 가장 최근. scanner/last-change.ts
+    last_change_day: lastChangeDay(changeCols, body),
     // find does= (하는 일로 찾기)용 (cards-3, 2026-11-02): 공개된 값만 — Registry 이름 + 마지막 관측 도구 이름. 도구 설명 원문은 넣지 않는다.
     tool_names: toolNames,
     search_text: searchText(typeof body.resolved_target === "string" ? body.resolved_target : typeof body.target === "string" ? body.target : "", toolNames),

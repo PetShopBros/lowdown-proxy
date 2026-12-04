@@ -52,6 +52,20 @@ describe('sitemap 분할', () => {
     assert.doesNotMatch(xml, /<lastmod>(null|undefined)?<\/lastmod>/);
   });
 
+  test('lastmod = 서버 카드의 마지막 변경일 (2026-12-05): 없으면 lastmod 없음, 점검일은 쓰지 않는다', () => {
+    const changes = new Map([['mcp:io.github.u0/s0', '2026-11-20'], ['mcp:io.github.u4/s4', '2026-12-03']]);
+    const es = page.sitemapEntries(rows.slice(0, 6), new Set(), changes);
+    const lm = Object.fromEntries(es.map((e: any) => [e.loc.replace(`${SITE}/servers/`, ''), e.lastmod]));
+    assert.equal(lm['io.github.u0/s0'], '2026-11-20');
+    assert.equal(lm['io.github.u4/s4'], '2026-12-03');
+    assert.equal(lm['io.github.u5/s5'], null); // latest_day 가 있어도 변경일이 없으면 넣지 않는다
+    const xml = page.renderUrlset(es);
+    assert.match(xml, /io\.github\.u4\/s4<\/loc><lastmod>2026-12-03<\/lastmod>/);
+    assert.match(xml, /io\.github\.u5\/s5<\/loc><\/url>/);
+    // 빈 표(읽기 실패)면 lastmod 가 하나도 없다
+    assert.ok(page.sitemapEntries(rows.slice(0, 6), new Set(), new Map()).every((e: any) => e.lastmod === null));
+  });
+
   test('고정 페이지와 파일 이름 해석', () => {
     const xml = page.renderUrlset(page.STATIC_PAGES.map((p: string) => ({ loc: `${SITE}${p}`, lastmod: null })));
     assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [`${SITE}/`, `${SITE}/servers`, `${SITE}/agents`, `${SITE}/privacy`, `${SITE}/terms`]);

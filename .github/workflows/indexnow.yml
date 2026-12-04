@@ -1,14 +1,20 @@
 name: indexnow
-# IndexNow 제출 (2026-12-05, 이반 승인): 사이트맵의 서버 페이지 주소를 Bing·Yandex·Naver·Seznam 등에 알린다(scanner/indexnow.ts).
-#   매일: 서버 페이지의 1/7(주소 해시 조각) + 홈·목록 → 일주일에 모든 페이지 한 바퀴.
-#   수동 mode=all: 사이트맵 전부(처음 한 번, 또는 크게 바뀐 뒤).
-# 매일 13:23 KST (UTC 04:23): 본 관찰(10:17)·report·pages 뒤. 키는 공개 값이라 secrets 없음.
+# IndexNow 제출 (2026-12-05, 이반 승인): 바뀐 서버 페이지 주소만 Bing·Yandex·Naver·Seznam 등에 알린다(scanner/indexnow.ts).
+#   매일: 사이트맵 lastmod(= 서버 카드의 마지막 변경일, scanner/last-change.ts)가 어제(UTC)인 페이지 + 홈·목록.
+#   바뀐 게 없는 페이지는 다시 보내지 않는다(Bing: IndexNow 는 의미 있는 변경에만).
+#   수동: day 로 빠진 날 채우기, mode=all 은 사이트 구조가 크게 바뀐 뒤에만.
+# 매일 11:23 KST (UTC 02:23): 전날 오후(UTC 15:00) 카드 조리 뒤, 오늘 오전 조리(UTC 04:00) 전. 키는 공개 값이라 secrets 없음.
 on:
+  schedule:
+    - cron: '23 2 * * *'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'slice(오늘 조각) 또는 all(전부)'
-        default: 'slice'
+        description: 'changed(바뀐 페이지) 또는 all(전부)'
+        default: 'changed'
+      day:
+        description: 'changed 일 때 기준 날짜 YYYY-MM-DD (비우면 어제 UTC)'
+        default: ''
       dry_run:
         description: '보내지 않고 개수만'
         type: boolean
@@ -33,4 +39,13 @@ jobs:
           node-version: '24'
 
       - name: Submit to IndexNow
-        run: node scanner/indexnow.ts ${{ inputs.mode == 'all' && '--all' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          MODE: ${{ inputs.mode }}
+          DAY: ${{ inputs.day }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$MODE" = "all" ]; then args+=(--all); fi
+          if [ -n "$DAY" ]; then args+=("--day=$DAY"); fi
+          if [ "$DRY" = "true" ]; then args+=(--dry-run); fi
+          node scanner/indexnow.ts "${args[@]}"
