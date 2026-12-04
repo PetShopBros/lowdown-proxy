@@ -16,7 +16,7 @@ export const BULK_DATA_LINK = '<https://github.com/PetShopBros/lowdown-data>; re
 // 진입 경로 (2026-12-03, C): 홈·/servers·서버 페이지에서 /check 로. 링크만, 스크립트 없음.
 const CHECK_LINE = `<p><strong>Several servers, or an MCP config file?</strong> <a href="/check">Check them on one page</a>: recorded facts for up to 25 servers, in your order.</p>`;
 export const checkServerLine = (name: string) =>
-  `<p class="muted"><a href="${esc(checkUrl([name]))}">Check this server together with others</a> on one page.</p>`;
+  `<p class="muted"><a rel="nofollow" href="${esc(checkUrl([name]))}">Check this server together with others</a> on one page.</p>`;
 
 const BULK_LINE =
   `<p><strong>All servers at once:</strong> download the daily files instead of opening every page or calling the API once per server (CC BY 4.0, updated daily): ` +
@@ -502,7 +502,8 @@ export const menuPath = (name: string, id: string) => `${pagePath(name)}?menu=${
 
 export function menuNav(name: string, current: string | null): string {
   const items = [`<a href="${esc(pagePath(name))}"${current === null ? ' aria-current="page"' : ""}>Overview</a>`];
-  for (const m of MENU_PAGES) items.push(`<a href="${esc(menuPath(name, m.id))}"${current === m.id ? ' aria-current="page"' : ""}>${esc(m.label)}</a>`);
+  // rel=nofollow (2026-12-04): 메뉴·/check 링크는 서버마다 9개라 수집기가 따라오면 페이지가 약 10배로 늘었다(12/3~4, 메뉴 수천 건). 사람·AI 사용자는 그대로 누른다.
+  for (const m of MENU_PAGES) items.push(`<a rel="nofollow" href="${esc(menuPath(name, m.id))}"${current === m.id ? ' aria-current="page"' : ""}>${esc(m.label)}</a>`);
   return `<nav class="menu" aria-label="Parts of this record">${items.join("")}</nav>`;
 }
 

@@ -128,3 +128,11 @@ test("진입 경로(C): 서버 페이지 → 이 서버가 채워진 /check, 홈
     assert.ok(!/<script(?![^>]*type="application\/(ld\+)?json")/.test(h));
   }
 });
+
+test("메뉴·/check 링크는 nofollow(수집기가 따라와 페이지가 불어나지 않게), 개요 링크는 그대로", async () => {
+  const { checkServerLine } = await import("../api/page.ts");
+  const nav = menuNav(NAME, null);
+  assert.equal((nav.match(/<a rel="nofollow" href="[^"]*\?menu=/g) ?? []).length, MENU_PAGES.length);
+  assert.match(nav, /<a href="\/servers\/com\.grabbitapp\/grabblist" aria-current="page">Overview/);
+  assert.match(checkServerLine(NAME), /<a rel="nofollow" href="\/check\?s=/);
+});
