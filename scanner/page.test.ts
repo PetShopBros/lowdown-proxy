@@ -133,6 +133,9 @@ describe('서버 기록 페이지', () => {
     // 대량 사용 안내: 목록·첫 화면 모두 맨 위에 하루치 파일 링크
     assert.match(idx, /All servers at once:.*days\/latest\.json/);
     assert.match(home, /All servers at once:.*days\/latest\.json/);
+    // 12/7: 홈 검색창 바로 아래 운영자 안내 한 줄(목록 페이지에는 없음)
+    assert.match(home, /role="search">[\s\S]*?<\/form><p class="muted">[^<]*<\/p><p><strong>Run an MCP server\?<\/strong> Search its name above[^<]*<a href="\/sample-report\.pdf">See a sample report \(PDF\)<\/a>/);
+    assert.ok(!idx.includes('Run an MCP server?'));
     const sm = renderSitemap(rows);
     assert.match(sm, /<url><loc>https:\/\/lowdown-proxy\.vercel\.app\/servers\/ai\.trendsmcp\/google-trends<\/loc><lastmod>2026-10-26<\/lastmod><\/url>/);
     assert.equal((sm.match(/<url>/g) ?? []).length, 2); // 목록 페이지 + 1

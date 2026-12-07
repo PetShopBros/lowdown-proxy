@@ -1077,6 +1077,11 @@ export function nameOf(targetId: unknown): string | null {
   return NAME_RE.test(n) ? n : null;
 }
 
+// 홈 운영자 안내 한 줄 (2026-12-07, 이반 승인): 검색창 바로 아래. 새 페이지 없이 서버 페이지의 운영자 상자와 샘플 리포트로 잇는다.
+export const OPERATOR_LINE =
+  `<p><strong>Run an MCP server?</strong> Search its name above to see what Lowdown has recorded, then request a free report from its page. ` +
+  `<a href="${SAMPLE_REPORT_PATH}">See a sample report (PDF)</a>.</p>`;
+
 export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?: string } = {}): string {
   const items = rows
     .map((r) => ({ n: nameOf(r.target_id), r }))
@@ -1093,6 +1098,7 @@ export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?
         ? `<h1>Lowdown</h1><p class="lead">Lowdown records, once a day, what MCP Registry servers actually do: whether they answer initialize and tools/list, whether they require authentication, and when their tool definitions change. Recorded facts with dates, not scores.</p>` +
           `<p>Look up one server: <code>GET ${SITE}/api/reputation/mcp:{namespace}/{name}</code> · <a href="${SITE}/llms.txt">llms.txt</a> · <a href="${SITE}/openapi.json">OpenAPI</a> · <a href="https://github.com/PetShopBros/lowdown-data">daily dataset (CC BY 4.0)</a> · <a href="https://github.com/PetShopBros/lowdown-proxy">source</a></p>` +
           searchForm() +
+          OPERATOR_LINE +
           CHECK_LINE +
           BULK_LINE +
           (opts.statusHtml ?? "") +
