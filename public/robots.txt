@@ -3,8 +3,11 @@
 # Please keep requests slow: a burst of lookups (one per Registry entry) once overloaded the database.
 # Bulk data: https://github.com/PetShopBros/lowdown-data (daily files, no crawling needed). Description for agents: /llms.txt
 
+# Menu pages (?menu=) are noindex slices of a server page, made for agents answering a user's question.
+# Search crawlers: please read the server page itself.
 User-agent: OAI-SearchBot
 Allow: /
+Disallow: /*?menu=
 
 User-agent: GPTBot
 Allow: /
@@ -12,8 +15,15 @@ Allow: /
 User-agent: ChatGPT-User
 Allow: /
 
+User-agent: Claude-User
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
 User-agent: *
 Allow: /
+Disallow: /*?menu=
 Crawl-delay: 2
 
 # Server pages (human-readable, one per observed MCP Registry server): /servers
