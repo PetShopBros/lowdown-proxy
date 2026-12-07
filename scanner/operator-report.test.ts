@@ -115,6 +115,21 @@ describe('운영자 관측 요약', () => {
     assert.match(md, /- Version: the Registry declaration and the server have matched since 2026-11-18; before that date they did not match or could not be compared\./);
   });
 
+  test('맨 위 요약(12/7): 카드를 하나라도 찾았으면 찾은 곳부터, 나머지는 "다른 경로"로', () => {
+    const cards = { checked: true, remotes: [{ server_card: { url: 'https://x.example/mcp/server-card', outcome: 'not_found', http_status: 404 } }],
+      hosts: [{ mcp_well_known: { url: 'https://x.example/.well-known/mcp/server-card.json', outcome: 'found' }, ai_catalog: { url: 'https://x.example/.well-known/ai-catalog.json', outcome: 'not_found', http_status: 404 } }] };
+    const md = renderOperatorReport({ response: { resolved_target: 'mcp:a.b/c', scanner: { declared_vs_observed: { cards } } }, day: '2026-12-07' });
+    const top = md.split('## Daily checks')[0]!;
+    assert.match(top, /- A card was found at `https:\/\/x\.example\/\.well-known\/mcp\/server-card\.json`\. Other paths that some clients also try did not return one: `https:\/\/x\.example\/mcp\/server-card` not_found \(HTTP 404\); `https:\/\/x\.example\/\.well-known\/ai-catalog\.json` not_found \(HTTP 404\)\./);
+    assert.doesNotMatch(top, /Cards not found or not readable/);
+  });
+
+  test('README 배지 절(12/7): 전용 도메인 배지 한 줄, ?ref=badge, "not a rating"', () => {
+    const md = renderOperatorReport({ response: { resolved_target: 'mcp:a.b/c' }, day: '2026-12-07' });
+    assert.match(md, /## Show this record in your README\n\nA badge that shows the date of Lowdown's latest check of this server and links to this record\. It is not a rating\.\n\n```\n\[!\[Lowdown\]\(https:\/\/lowdown\.art2meta\.com\/servers\/a\.b\/c\/badge\.svg\)\]\(https:\/\/lowdown\.art2meta\.com\/servers\/a\.b\/c\?ref=badge\)\n```/);
+    assert.ok(md.indexOf('## Check or correct') < md.indexOf('## Show this record'));
+  });
+
   test('호스팅 플랫폼 402: 요약과 결제 절에 "결제 요청이 아님", 이상한 사유 문자열은 빼기', () => {
     const r = { resolved_target: 'mcp:a.b/c', payment: { observed: { latest_check: '2026-12-04', payment_required: true, remotes: [] } } };
     const md = renderOperatorReport({ response: r, day: '2026-12-05', platform402: { day: '2026-12-04', platform: 'vercel', reason: 'DEPLOYMENT_DISABLED' } });

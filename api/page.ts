@@ -376,35 +376,41 @@ export function metaDescription(name: string, text: string): string {
 //   hp(website) 칸은 사람 눈에 안 보이는 자동 제출 거름 칸. 연락처는 선택, 회신에만 쓰고 공개하지 않음(/privacy).
 export const OPERATOR_NOTE_MAX = 1000;
 export const OPERATOR_CONTACT_MAX = 200;
-export function operatorBox(name: string, sent: "ok" | "error" | null): string {
+// 2026-12-07 (이반 승인): 샘플 리포트(가상의 서버, /sample-report.pdf) 링크, 연락처 필수(이메일 또는 GitHub 계정, 형식은 /api/feedback 이 검사),
+//   연락처가 빠지거나 형식이 틀리면 ?sent=c 로 돌아와 안내 + 양식. 연락처를 쓰는 곳과 지우는 법을 상자 안에 적는다.
+export const SAMPLE_REPORT_PATH = "/sample-report.pdf";
+const CONTACT_PATTERN = String.raw`[^\s@<>"']+@[^\s@<>"']+\.[A-Za-z]{2,24}|@?[A-Za-z0-9][A-Za-z0-9\-]{0,38}|(https?://)?(www\.)?github\.com/[A-Za-z0-9][A-Za-z0-9\-]{0,38}/?`;
+export function operatorBox(name: string, sent: "ok" | "error" | "contact" | null): string {
   if (sent === "ok") {
     return (
-      `<section class="op" id="operator"><p><strong>Message received.</strong> Thank you. If you left a contact, the reply goes there; ` +
-      `a report request is answered with the report.</p></section>`
+      `<section class="op" id="operator"><p><strong>Message received.</strong> Thank you. ` +
+      `The report or reply goes to the email address or GitHub handle you gave.</p></section>`
     );
   }
   return (
     `<section class="op" id="operator">` +
     (sent === "error" ? `<p><strong>The message was not sent.</strong> Please try again, or use the GitHub link below.</p>` : "") +
+    (sent === "contact" ? `<p><strong>The message was not sent: no contact.</strong> Please add an email address or GitHub handle so the report can reach you.</p>` : "") +
     `<p><strong>Run this server?</strong> Request a free report of what Lowdown has recorded about it ` +
-    `(daily checks, tool definition changes, MCP Registry comparison), or tell us if something on this page looks wrong.</p>` +
+    `(daily checks, tool definition changes, MCP Registry comparison), or tell us if something on this page looks wrong. ` +
+    `<a href="${SAMPLE_REPORT_PATH}">See a sample report (PDF, fictional server)</a>.</p>` +
     `<form action="/api/feedback" method="post">` +
     `<input type="hidden" name="kind" value="operator_message">` +
     `<input type="hidden" name="target" value="${esc(name)}">` +
     `<label for="op-note">Message</label>` +
     `<textarea id="op-note" name="note" rows="3" maxlength="${OPERATOR_NOTE_MAX}" required placeholder="What would you like in the report, or what looks wrong?"></textarea>` +
-    `<label for="op-contact">Email or GitHub handle (optional, only to reply)</label>` +
-    `<input type="text" id="op-contact" name="contact" maxlength="${OPERATOR_CONTACT_MAX}">` +
+    `<label for="op-contact">Where should we send the report? Email address or GitHub handle (required)</label>` +
+    `<input type="text" id="op-contact" name="contact" maxlength="${OPERATOR_CONTACT_MAX}" required autocomplete="email" pattern="${esc(CONTACT_PATTERN)}" title="An email address, or a GitHub handle such as @name">` +
     `<div class="hp" aria-hidden="true"><label for="op-website">Leave this empty</label><input type="text" id="op-website" name="website" tabindex="-1" autocomplete="off"></div>` +
     `<p><label><input type="checkbox" name="operator" value="yes"> I operate this server</label></p>` +
     `<button type="submit">Send</button></form>` +
-    `<p class="muted">Lowdown stores no IP address. A contact you give is used only to reply and is never published (<a href="${SITE}/privacy">privacy</a>). ` +
+    `<p class="muted">Lowdown stores no IP address. Your contact is used only to send the report or reply, is never published, and is deleted on request (<a href="${SITE}/privacy">privacy</a>). ` +
     `Or open a <a href="${esc(OPERATOR_REPORT_URL)}">GitHub issue</a>. The report is built only from public records.</p>` +
     `</section>`
   );
 }
 
-export function renderServerPage(name: string, j: Record<string, any>, opts: { interest?: boolean; sent?: "ok" | "error" | null } = {}): { html: string; noindex: boolean } | null {
+export function renderServerPage(name: string, j: Record<string, any>, opts: { interest?: boolean; sent?: "ok" | "error" | "contact" | null } = {}): { html: string; noindex: boolean } | null {
   const st = j.status && typeof j.status === "object" ? j.status : null;
   const reg = j.registry && typeof j.registry === "object" ? j.registry : null;
   const inRegistry = reg && (reg.listed === true || reg.removed_at);
@@ -787,14 +793,14 @@ export function renderPrivacy(): string {
     noindex: false,
     body:
       `<h1>Privacy policy</h1>` +
-      `<p class="muted">Effective 2026-12-05 (previous versions: 2026-11-19, which did not cover operator messages; 2026-11-05, which did not state how records relate to a person or why they are kept). Applies to ${esc(SITE)} (lookup API, server pages, discovery files, status and agent pages) and the remote MCP server at ${esc(SITE)}/mcp. Operated by ART2META (Republic of Korea).</p>` +
+      `<p class="muted">Effective 2026-12-07 (previous versions: 2026-12-05, in which the contact in an operator message was optional; 2026-11-19, which did not cover operator messages; 2026-11-05, which did not state how records relate to a person or why they are kept). Applies to ${esc(SITE)} (lookup API, server pages, discovery files, status and agent pages) and the remote MCP server at ${esc(SITE)}/mcp. Operated by ART2META (Republic of Korea).</p>` +
       `<h2>What Lowdown records</h2><ul>` +
       `<li><strong>Requests:</strong> the path and query of each request (for example the server name you looked up and the menu you chose), the HTTP method, the User-Agent header, the Referer header, and the time.</li>` +
       `<li><strong>Lookups:</strong> the lookup target or the Find conditions (including the words given in <code>does</code>), the User-Agent, the <code>ref</code> tag (for example <code>mcp</code> for the remote MCP server), the menu, and the kind of answer returned.</li>` +
       `<li><strong>Remote MCP calls:</strong> for each JSON-RPC message sent to <code>/mcp</code>, the method (for example <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>), the tool name and menu, whether it succeeded and the error code if not, the response time, the protocol version, the client name and version your MCP client declares in <code>initialize</code>, the optional <code>x-agent-id</code> header, and the User-Agent. Tool argument values are not stored in this record.</li>` +
       `<li><strong>Reported interactions:</strong> only if you call the reporting endpoint or the local proxy reports for you: the identifiers and outcome you send.</li>` +
       `<li><strong>Feedback:</strong> only what you send to the feedback endpoint.</li>` +
-      `<li><strong>Operator messages:</strong> only if you send the message form on a server page: the server name, your message, whether you said you operate the server, the contact you chose to give (optional), the User-Agent and the time. The contact is used only to reply to you and is never published.</li></ul>` +
+      `<li><strong>Operator messages:</strong> only if you send the message form on a server page: the server name, your message, whether you said you operate the server, the email address or GitHub handle you give so the report or reply can reach you (required), the User-Agent and the time. The contact is used only to send the report or reply, is never published, and is deleted on request (see Your choices).</li></ul>` +
       `<h2>What Lowdown does not record</h2><ul>` +
       `<li>IP addresses. Lowdown does not store them.</li>` +
       `<li>Cookies, accounts, or sign-in data. Lowdown has no accounts and sets no cookies.</li>` +
@@ -1609,7 +1615,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!r.ok) return res.status(404).send("Not found");
     const jj = (await r.json()) as Record<string, any>;
     const menuHtml = menu ? renderMenuPage(name, menu, jj) : null;
-    const page = menu ? (menuHtml ? { html: menuHtml, noindex: true } : null) : renderServerPage(name, jj, { interest: req.query.interest === "alerts", sent: req.query.sent === "1" ? "ok" : req.query.sent === "0" ? "error" : null });
+    const page = menu ? (menuHtml ? { html: menuHtml, noindex: true } : null) : renderServerPage(name, jj, { interest: req.query.interest === "alerts", sent: req.query.sent === "1" ? "ok" : req.query.sent === "0" ? "error" : req.query.sent === "c" ? "contact" : null });
     if (!page) {
       status = 404;
       body = "Not found";

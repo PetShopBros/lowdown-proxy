@@ -7,6 +7,11 @@
 
 export const SITE = 'https://lowdown-proxy.vercel.app';
 export const REF = 'operator';
+// README 배지 (2026-12-07, 이반 승인): 리포트 끝에 운영자가 붙일 한 줄. 서버 페이지의 배지 칸과 같은 전용 도메인·?ref=badge.
+export const BADGE_SITE = 'https://lowdown.art2meta.com';
+export function badgeMarkdown(name: string): string {
+  return `[![Lowdown](${BADGE_SITE}/servers/${name}/badge.svg)](${BADGE_SITE}/servers/${name}?ref=badge)`;
+}
 const NAME_RE = /^[A-Za-z0-9._-]{1,200}\/[A-Za-z0-9._-]{1,200}$/;
 const MAX_EVENTS = 5;
 
@@ -163,17 +168,22 @@ function lookFirstSection(r: J, p402: Platform402 | null): string[] {
   const cards = obj(dvo?.cards);
   if (cards?.checked === true) {
     const miss: string[] = [];
+    const found: string[] = [];
     for (const rm of arr(cards.remotes)) {
       const sc = obj(rm?.server_card);
-      if (sc && str(sc.outcome) && sc.outcome !== 'found') miss.push(`\`${cell(sc.url)}\` ${cell(sc.outcome)}${num(sc.http_status) ? ` (HTTP ${sc.http_status})` : ''}`);
+      if (sc && sc.outcome === 'found') found.push(`\`${cell(sc.url)}\``);
+      else if (sc && str(sc.outcome)) miss.push(`\`${cell(sc.url)}\` ${cell(sc.outcome)}${num(sc.http_status) ? ` (HTTP ${sc.http_status})` : ''}`);
     }
     for (const h of arr(cards.hosts)) {
       for (const k of ['mcp_well_known', 'ai_catalog', 'a2a_agent_card']) {
         const x = obj(h?.[k]);
-        if (x && str(x.outcome) && x.outcome !== 'found') miss.push(`\`${cell(x.url)}\` ${cell(x.outcome)}${num(x.http_status) ? ` (HTTP ${x.http_status})` : ''}`);
+        if (x && x.outcome === 'found') found.push(`\`${cell(x.url)}\``);
+        else if (x && str(x.outcome)) miss.push(`\`${cell(x.url)}\` ${cell(x.outcome)}${num(x.http_status) ? ` (HTTP ${x.http_status})` : ''}`);
       }
     }
-    if (miss.length) items.push(`Cards not found or not readable at the standard paths: ${miss.slice(0, 4).join('; ')}.`);
+    // 12/7: 카드를 하나라도 찾았으면 그것부터 쓰고, 나머지 경로는 "다른 경로"로(문제처럼 읽히지 않게)
+    if (found.length && miss.length) items.push(`A card was found at ${found.slice(0, 2).join(', ')}. Other paths that some clients also try did not return one: ${miss.slice(0, 4).join('; ')}.`);
+    else if (miss.length) items.push(`Cards not found or not readable at the standard paths: ${miss.slice(0, 4).join('; ')}.`);
   }
   const dc = obj(obj(r.scanner)?.definition_changes);
   if (dc && (num(dc.change_days) ?? 0) > 0) items.push(`Tool definitions changed on ${plural(num(dc.change_days) ?? 0, 'day')} of ${plural(num(dc.compared_days) ?? 0, 'compared day')}${str(dc.last_change) ? ` (last ${cell(dc.last_change)})` : ''}.`);
@@ -274,6 +284,14 @@ export function renderOperatorReport({ response, day, platform402 = null }: Oper
     `- Same data as JSON: ${SITE}/api/reputation/mcp:${name}`,
     `- Something wrong or missing? Reply to this message, or use the message box on the server page: ${SITE}/servers/${name}#operator`,
     `- Data: https://github.com/PetShopBros/lowdown-data (CC BY 4.0). Method and definitions: ${SITE}/llms.txt`,
+    '',
+    '## Show this record in your README',
+    '',
+    "A badge that shows the date of Lowdown's latest check of this server and links to this record. It is not a rating.",
+    '',
+    '```',
+    badgeMarkdown(name),
+    '```',
     '',
   ];
   return lines.join('\n');

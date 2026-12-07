@@ -76,7 +76,10 @@ describe('서버 기록 페이지', () => {
     assert.match(box, /name="kind" value="operator_message"/);
     assert.match(box, /name="target" value="ai\.trendsmcp\/google-trends"/);
     assert.match(box, /<textarea[^>]+name="note"[^>]+maxlength="1000" required/);
-    assert.match(box, /name="contact"/);
+    assert.match(box, /<input type="text" id="op-contact" name="contact" maxlength="200" required autocomplete="email" pattern="[^"]+"/);
+    assert.match(box, /Where should we send the report\? Email address or GitHub handle \(required\)/);
+    assert.match(box, /<a href="\/sample-report\.pdf">See a sample report \(PDF, fictional server\)<\/a>/);
+    assert.match(box, /deleted on request/);
     assert.match(box, /class="hp" aria-hidden="true">[\s\S]*name="website" tabindex="-1"/);
     assert.match(box, /href="https:\/\/github\.com\/PetShopBros\/lowdown-proxy\/issues\/new\?template=operator-report\.yml"/);
     assert.ok(!/<script|utm_|safe|trusted|verified|rating|score/i.test(box), '스크립트·추적·판정 문구 없음');
@@ -94,6 +97,11 @@ describe('서버 기록 페이지', () => {
     const err = render('ai.trendsmcp/google-trends', api(), { sent: 'error' }).html;
     assert.match(err, /The message was not sent\./);
     assert.match(err, /<form action="\/api\/feedback" method="post">/);
+    // 12/7: 연락처 빠짐(sent=c)은 따로 안내 + 양식
+    const noContact = render('ai.trendsmcp/google-trends', api(), { sent: 'contact' }).html;
+    assert.match(noContact, /The message was not sent: no contact\./);
+    assert.match(noContact, /<form action="\/api\/feedback" method="post">/);
+    assert.doesNotMatch(noContact, /The message was not sent\.<\/strong> Please try again/);
   });
 
   test('관찰 기록이 없으면 noindex, Registry 에도 없으면 null(404)', async () => {
@@ -137,7 +145,8 @@ describe('서버 기록 페이지', () => {
     assert.match(html, /IP addresses\. Lowdown does not store them/);
     assert.match(html, /vercel\.app\/mcp/);
     // 2026-11-05: 원격 MCP 메시지별 기록·공개 집계를 실제 기록과 맞춘다
-    assert.match(html, /Effective 2026-12-05/);
+    assert.match(html, /Effective 2026-12-07/);
+    assert.match(html, /email address or GitHub handle you give so the report or reply can reach you \(required\)/);
     assert.match(html, /Operator messages:<\/strong> only if you send the message form/);
     assert.match(html, /x-agent-id/);
     assert.match(html, /Tool argument values are not stored/);

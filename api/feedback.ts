@@ -62,11 +62,23 @@ export function parseFeedback(body: unknown): FeedbackParse {
 export const OPERATOR_DAILY_CAP = 50;
 export const OPERATOR_NOTE_MAX = 1000;
 export const OPERATOR_CONTACT_MAX = 200;
+// 연락처 (2026-12-07, 이반 승인): 필수. 이메일 또는 GitHub 계정(@handle, github.com/handle) — 리포트가 닿을 곳이 있어야 한다
+//   (12/6 bookpounce 요청이 연락처 없이 와서 공개 주소로 따로 보냄). 형식이 틀리거나 비면 저장하지 않고 ?sent=c 로 돌려보낸다.
+const EMAIL_RE = /^[^\s@<>"']{1,64}@[^\s@<>"']{1,185}\.[A-Za-z]{2,24}$/;
+const GITHUB_RE = /^(?:@|(?:https?:\/\/)?(?:www\.)?github\.com\/)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/?$/;
+/** 이메일이면 그대로, GitHub 계정이면 "github:handle", 아니면 null */
+export function normalizeContact(v: string): string | null {
+  const s = v.trim();
+  if (!s || s.length > OPERATOR_CONTACT_MAX) return null;
+  if (EMAIL_RE.test(s)) return s;
+  const g = GITHUB_RE.exec(s);
+  return g ? `github:${g[1]}` : null;
+}
 const SERVER_NAME_RE = /^[A-Za-z0-9._~-]{1,200}\/[A-Za-z0-9._~-]{1,200}$/;
 
 export type OperatorParse =
   | { ok: true; name: string; spam: boolean; row: { kind: "operator_message"; target: string; note: string; contact: string | null; is_operator: boolean } }
-  | { ok: false; name: string | null; error: string };
+  | { ok: false; name: string | null; error: string; contact?: true };
 
 const oneLine = (v: string) => v.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
 const keepLines = (v: string) => v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim();
@@ -82,15 +94,17 @@ export function parseOperatorMessage(body: unknown): OperatorParse {
   const note = typeof rawNote === "string" ? keepLines(rawNote) : "";
   if (note.length === 0) return { ok: false, name, error: "note is empty" };
   if (note.length > OPERATOR_NOTE_MAX) return { ok: false, name, error: `note is longer than ${OPERATOR_NOTE_MAX} characters` };
-  const rawContact = str("contact");
-  const contact = typeof rawContact === "string" ? oneLine(rawContact) : "";
-  if (contact.length > OPERATOR_CONTACT_MAX) return { ok: false, name, error: `contact is longer than ${OPERATOR_CONTACT_MAX} characters` };
   const website = str("website");
   const spam = typeof website === "string" && website.trim().length > 0;
-  return { ok: true, name, spam, row: { kind: "operator_message", target: `mcp:${name}`, note, contact: contact.length ? contact : null, is_operator: str("operator") === "yes" } };
+  const rawContact = str("contact");
+  const contact = normalizeContact(typeof rawContact === "string" ? oneLine(rawContact) : "");
+  // 거름 칸이 채워진 자동 제출은 연락처 검사 전에 성공처럼 돌려보낸다(저장 안 함)
+  if (!contact && !spam) return { ok: false, name, error: "contact must be an email address or a GitHub handle", contact: true };
+  return { ok: true, name, spam, row: { kind: "operator_message", target: `mcp:${name}`, note, contact, is_operator: str("operator") === "yes" } };
 }
 
-export const sentPath = (name: string, ok: boolean) => `/servers/${name}?sent=${ok ? "1" : "0"}#operator`;
+/** 돌아갈 주소: 받음 ?sent=1, 실패 ?sent=0, 연락처 빠짐·형식 틀림 ?sent=c */
+export const sentPath = (name: string, ok: boolean | "contact") => `/servers/${name}?sent=${ok === "contact" ? "c" : ok ? "1" : "0"}#operator`;
 
 export const FEEDBACK_FORMAT = {
   method: "POST",
@@ -155,14 +169,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (body && typeof body === "object" && !Array.isArray(body) && (body as Record<string, unknown>).kind === "operator_message") {
     const isForm = (header(req, "content-type", 200) ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded");
     const op = parseOperatorMessage(body);
-    const done = (ok: boolean, status: number, code: string, message: string) => {
+    const done = (ok: boolean | "contact", status: number, code: string, message: string) => {
       if (isForm && op.name) {
         res.setHeader("Location", sentPath(op.name, ok));
         return res.status(303).end();
       }
-      return ok ? res.status(201).json({ ok: true }) : res.status(status).json(apiError(code, message));
+      return ok === true ? res.status(201).json({ ok: true }) : res.status(status).json(apiError(code, message));
     };
-    if (!op.ok) return done(false, 400, "invalid_body", op.error);
+    if (!op.ok) return done(op.contact ? "contact" : false, 400, "invalid_body", op.error);
     if (op.spam) return done(true, 201, "", "");
     const db = getSupabase();
     if (!db) return done(false, 503, "temporarily_unavailable", "unavailable");
