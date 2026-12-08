@@ -6,7 +6,13 @@
 Lowdown records dated facts about public MCP servers before you install or connect them:
 whether each server answered `initialize` and `tools/list` on daily checks, what the official
 MCP Registry and the server's own cards declare, the state of its npm and PyPI packages,
+whether a declared stdio package actually starts in an isolated sandbox,
 when its tool definitions changed, and the payment terms it states. Facts, not scores.
+
+**New (2026-12-08): stdio sandbox results are public.** Lowdown has installed and started
+more than 60,000 versions of npm and PyPI packages that the MCP Registry declares as stdio servers,
+each in a sandbox with no network and no credentials, and recorded how far each one answered.
+Ask before you `npx -y` or `uvx`: [does the package even start?](#does-the-package-even-start-stdio-sandbox-results)
 
 Ask it three ways: the remote MCP server at `https://lowdown-proxy.vercel.app/mcp`
 (`get_lowdown`, `find_servers`), the HTTP API, or the open daily dataset (CC BY 4.0).
@@ -66,11 +72,66 @@ https://lowdown-proxy.vercel.app/mcp
 Then ask, for example, "Before I install the MCP server io.github.user/server, what has Lowdown recorded about it?"
 
 - Transport: Streamable HTTP. Read-only.
-- Tools: `get_lowdown` with `target` (an `mcp:` Registry name, a short name, or an `npm:` / `pypi:` package) and an optional `menu` (`install-check` before installing, `change-watch` for recent changes, or one part such as `status`, `payment` or `packages`; see [menu.json](https://lowdown-proxy.vercel.app/menu.json)), and `find_servers` to list servers by what they do (`does`, e.g. `postgres`) or by observed facts (for example servers that answered without credentials, sorted by tool count).
+- Tools: `get_lowdown` with `target` (an `mcp:` Registry name, a short name, or an `npm:` / `pypi:` package) and an optional `menu` (`install-check` before installing, which includes the stdio sandbox result of the declared packages, `change-watch` for recent changes, or one part such as `status`, `payment` or `packages`; see [menu.json](https://lowdown-proxy.vercel.app/menu.json)), and `find_servers` to list servers by what they do (`does`, e.g. `postgres`) or by observed facts (for example servers that answered without credentials, sorted by tool count).
 - Discovery before connecting: the [Server Card](https://lowdown-proxy.vercel.app/mcp/server-card) (SEP-2127, `application/mcp-server-card+json`) and the [AI Catalog](https://lowdown-proxy.vercel.app/.well-known/ai-catalog.json) that lists it. They state the endpoint and supported protocol versions, the same values as the `server/discover` answer; tools are listed only at runtime.
 - Answers are dated facts with a `source` block (dataset, license, retrieval time, citation). They are not scores. Absence of data says nothing about a server's status.
 - Lowdown's own operating status, updated hourly: [status.json](https://lowdown-proxy.vercel.app/status.json). Named systems that visited Lowdown in the last 30 days, by their declared User-Agent: [Agent Observatory](https://lowdown-proxy.vercel.app/agents).
 - [Privacy policy](https://lowdown-proxy.vercel.app/privacy). Support: atom.art2meta@gmail.com or [GitHub issues](https://github.com/PetShopBros/lowdown-proxy/issues).
+
+## Does the package even start? stdio sandbox results
+
+Many MCP servers in the official Registry are not URLs. They are npm or PyPI packages that a client
+starts on your machine with `npx -y` or `uvx`. Lowdown starts them first, in a sandbox, and records what happened.
+
+For every package the Registry declares with `stdio` transport, Lowdown installs the declared version
+and the registry's latest version in an isolated sandbox, starts the server once, sends `initialize`
+and `tools/list`, and records how far it answered. No tool is ever called.
+
+| | as of 2026-12-08 |
+|---|---|
+| npm | 45,931 versions of 20,958 packages run; 30,994 answered `tools/list` |
+| PyPI | 14,682 versions of 6,011 packages run; 6,783 answered `tools/list` |
+| Running since | 2026-10-23, new versions daily, each version once |
+| Lowdown's own runner errors, last 14 days | 0 of 17,183 runs |
+
+What an agent learns before it runs a package:
+
+- **Does it start at all?** `outcome` tells how far the server got: `ok` (answered `initialize` and `tools/list`), `exited` (ended before answering), `init_timeout`, `install_not_found`, `install_no_matching_dist` and the other outcomes in the [specification](./sandbox/README.md#outcomes).
+- **What will the model see?** `tool_count` from its own `tools/list`.
+- **Does it need setup first?** It runs with no network, no credentials and no environment variables, so a server that needs an API key or a connection at start-up shows that here, before you wire it into a client.
+- **Does it ship install scripts?** `install_scripts: true` means the package declares `preinstall` / `install` / `postinstall` scripts. Lowdown does not run them.
+- **Did the latest release change anything?** The declared version and the latest version are recorded separately, each with its date.
+
+The isolation, in short: gVisor containers, `npm install --ignore-scripts`, PyPI wheels only (no build code runs), no network and a read-only filesystem at start-up, no capabilities, an unprivileged user, a hard time limit. The full method is in [sandbox/README.md](./sandbox/README.md).
+
+Try it:
+
+```bash
+curl "https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=stdio"
+```
+
+```jsonc
+{
+  "resolved_target": "mcp:io.github.alexar76/warden",
+  "menu": "stdio",
+  "sandbox": [
+    { "registry": "npm", "name": "@aimarket/warden", "version": "0.42.0", "tested_as": ["npm_latest"],
+      "outcome": "ok", "reached_level": 2, "tool_count": 9, "install_scripts": false,
+      "observed_at": "2026-12-01T22:06:12.81+00:00", "runner_version": "0.3.0" }
+  ],
+  "sandbox_note": "One start of the declared stdio package in an isolated container with no network, ...",
+  "sandbox_terms": "Sandbox results published from 2026-12-08 are released under CC BY 4.0 and stay published. ..."
+}
+```
+
+Where it appears:
+
+- HTTP API: `?menu=stdio`, and inside `?menu=install-check` and the full record (`sandbox`, `sandbox_note`, `sandbox_terms`).
+- Remote MCP server: `get_lowdown` with `menu: "install-check"` or without a menu.
+- Server pages: a "Does its declared package start?" section, a line in "At a glance", the `stdio` part of the page, and `checks.stdio_sandbox` in the page's evidence snapshot.
+
+Each result is a fact about one start under these conditions, with its date. It is not a rating of the package.
+Results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance.
 
 ## Lookup tools for agents (MCP server)
 
@@ -86,7 +147,7 @@ The same package ships an MCP server (stdio) that lets an agent query Lowdown di
 
 | Tool | What it returns |
 |---|---|
-| `get_lowdown` | Recorded facts about an MCP server before you install or connect to it: Registry declaration, npm status of declared packages, Scanner observations (see [Scanner observations](#scanner-observations)), and reported interactions. Accepts `mcp:` names, short names, and `npm:` / `pypi:` package names |
+| `get_lowdown` | Recorded facts about an MCP server before you install or connect to it: Registry declaration, npm and PyPI status of declared packages, the stdio sandbox result of those packages (see [Does the package even start?](#does-the-package-even-start-stdio-sandbox-results)), Scanner observations (see [Scanner observations](#scanner-observations)), and reported interactions. Accepts `mcp:` names, short names, and `npm:` / `pypi:` package names |
 | `compare_tools` | 2 to 5 targets side by side, ordered by reported success rate; Scanner data is not used for the ordering |
 | `record_interaction` | Records the outcome of using a tool or service |
 | `get_node_stats` | Contribution stats of your node |
@@ -186,6 +247,12 @@ curl https://lowdown-proxy.vercel.app/api/reputation/bev-door
 # An npm package: answers with the Registry entries that declare it (several are all returned as candidates)
 curl https://lowdown-proxy.vercel.app/api/reputation/npm:maplith-bridge
 
+# Facts to check before installing, including the stdio sandbox result of declared packages
+curl "https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=install-check"
+
+# Only the stdio sandbox result: did the declared npm or PyPI package start, and how far did it answer
+curl "https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=stdio"
+
 # With node identity: adds task_breakdown and recent_trends for reported interactions
 curl https://lowdown-proxy.vercel.app/api/reputation/mcp:ai.agent-bev/bev-door \
   -H "x-lowdown-node-id: ld_your_node_id"
@@ -279,7 +346,13 @@ MIT
 
 Lowdown은 공개 MCP 서버를 설치하거나 연결하기 전에 확인할 수 있는, 날짜가 붙은 사실을 기록합니다:
 매일 점검에서 각 서버가 `initialize`와 `tools/list`에 응답했는지, 공식 MCP Registry와 서버 자신의 카드가
-무엇을 선언하는지, npm·PyPI 패키지 상태, 도구 정의가 언제 바뀌었는지, 서버가 밝힌 결제 조건. 점수가 아니라 사실입니다.
+무엇을 선언하는지, npm·PyPI 패키지 상태, 선언된 stdio 패키지가 격리된 샌드박스에서 실제로 뜨는지,
+도구 정의가 언제 바뀌었는지, 서버가 밝힌 결제 조건. 점수가 아니라 사실입니다.
+
+**새 소식 (2026-12-08): stdio 샌드박스 결과를 공개합니다.** Lowdown은 MCP Registry가 stdio 서버로 선언한
+npm·PyPI 패키지 6만 개가 넘는 버전을 네트워크도 자격 증명도 없는 샌드박스에서 직접 설치하고 띄워,
+어디까지 응답했는지 기록해 왔습니다. `npx -y`나 `uvx`로 띄우기 전에 물어보세요. 자세한 내용은 아래
+[stdio 샌드박스](#stdio-샌드박스-패키지가-실제로-뜨는가)에 있습니다.
 
 조회 방법은 세 가지입니다: 원격 MCP 서버 `https://lowdown-proxy.vercel.app/mcp`(`get_lowdown`, `find_servers`),
 HTTP API, 매일 공개되는 데이터셋(CC BY 4.0). `lowdown-proxy`는 stdio MCP 서버를 감싸서
@@ -289,6 +362,35 @@ Claude·ChatGPT·Cursor·Gemini CLI·OpenClaw에서 바로 쓰는 방법은 위 
 ### 프록시가 더하는 것
 
 `lowdown-proxy`로 서버를 감싸면 호출마다 결과(성공, 실패 유형, 지연 시간)가 그 서버의 기록으로 남습니다. 이 기록은 `agent-reports`로 따로 표시되며 Scanner의 매일 관찰과 섞이지 않습니다. 프록시는 처음 실행할 때 `node_id`를 만들고, 이 식별자로 조회하면 `task_breakdown`과 `recent_trends`가 더해집니다.
+
+### stdio 샌드박스: 패키지가 실제로 뜨는가
+
+공식 MCP Registry의 서버 중 상당수는 주소가 아니라, 클라이언트가 내 컴퓨터에서 `npx -y`나 `uvx`로 띄우는
+npm·PyPI 패키지입니다. Lowdown은 그 패키지를 먼저 띄워 보고 결과를 기록합니다.
+
+Registry가 `stdio`로 선언한 패키지마다, 선언 버전과 레지스트리 최신 버전을 격리된 샌드박스에 설치하고
+서버를 한 번 띄워 `initialize`와 `tools/list`만 보낸 뒤 어디까지 응답했는지 남깁니다. 도구는 부르지 않습니다.
+
+| | 2026-12-08 기준 |
+|---|---|
+| npm | 패키지 20,958개, 버전 45,931개 실행 · 그중 30,994개가 `tools/list`까지 응답 |
+| PyPI | 패키지 6,011개, 버전 14,682개 실행 · 그중 6,783개가 `tools/list`까지 응답 |
+| 실행 시작 | 2026-10-23부터, 새 버전은 매일, 버전마다 한 번 |
+| 최근 14일 Lowdown 실행기 자체 오류 | 17,183회 중 0회 |
+
+띄우기 전에 알 수 있는 것:
+
+- **뜨기는 하는가:** `outcome`이 서버가 어디까지 갔는지 알려 줍니다. `ok`(`initialize`·`tools/list` 응답), `exited`(응답 전에 종료), `init_timeout`, `install_not_found`, `install_no_matching_dist` 등(정의는 [sandbox/README.md](./sandbox/README.md#outcomes)).
+- **모델이 볼 도구는 몇 개인가:** 서버 자신의 `tools/list`에서 센 `tool_count`.
+- **설정이 먼저 필요한가:** 네트워크·자격 증명·환경변수 없이 띄우기 때문에, 시작할 때 API 키나 연결이 필요한 서버는 그 사실이 여기서 먼저 드러납니다.
+- **설치 스크립트가 있는가:** `install_scripts: true`는 `preinstall`/`install`/`postinstall` 스크립트를 선언했다는 뜻입니다. Lowdown은 실행하지 않습니다.
+- **최신 릴리스에서 달라졌는가:** 선언 버전과 최신 버전을 날짜와 함께 따로 기록합니다.
+
+격리 조건 요약: gVisor 컨테이너, `npm install --ignore-scripts`, PyPI는 휠만(빌드 코드 실행 없음), 실행할 때 네트워크 없음·읽기 전용 파일 시스템·권한 없음·일반 사용자·시간 제한. 전체 방법은 [sandbox/README.md](./sandbox/README.md)에 있습니다.
+
+조회: `GET https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=stdio` (설치 전 확인 세트 `?menu=install-check`와 전체 기록에도 들어 있음). 원격 MCP의 `get_lowdown`은 `install-check`와 전체 조회로, 서버 페이지는 "Does its declared package start?" 절·At a glance 한 줄·`stdio` 메뉴 페이지·evidence snapshot의 `checks.stdio_sandbox`로 보여 줍니다.
+
+각 결과는 이 조건에서 한 번 띄운 사실과 그 날짜이며, 패키지에 대한 평가가 아닙니다. 2026-12-08부터 공개한 결과는 CC BY 4.0으로 계속 공개됩니다. 이후 특정 날짜부터 기록되는 결과는 다른 조건으로 제공될 수 있으며, 그 날짜는 미리 알립니다.
 
 ### Scanner 관찰 데이터
 

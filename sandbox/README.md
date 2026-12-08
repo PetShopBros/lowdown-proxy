@@ -4,11 +4,26 @@ Lowdown Scanner probes remote (`streamable-http`) servers. The sandbox covers th
 
 It runs on a separate, disposable server. It does not run on GitHub Actions.
 
+**Public since 2026-12-08.** Before an agent runs `npx -y <package>` or `uvx <package>`, it can ask Lowdown what happened when Lowdown started that exact version itself:
+
+| | as of 2026-12-08 |
+|---|---|
+| npm | 45,931 versions of 20,958 packages run; 30,994 answered `tools/list` |
+| PyPI | 14,682 versions of 6,011 packages run; 6,783 answered `tools/list` |
+| Lowdown's own runner errors, last 14 days | 0 of 17,183 runs |
+
+```bash
+curl "https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=stdio"
+```
+
+Each answer says how far the server got (`outcome`, `reached_level`), how many tools it listed, whether the package declares install scripts, which version was run (declared or latest) and when. A server that needs an API key or a network connection at start-up shows that here, before anyone wires it into a client. Where the results appear and under which terms: [Publication](#publication).
+
 ## Status
 
 - First full pass completed on 2026-11-09. Runner 0.3.0 has run since 2026-10-25; the first runs on 2026-10-23 and 2026-10-24 used 0.1.0 to 0.2.1.
 - Scope on 2026-11-09: 9,837 npm packages (18,101 package versions) and 1,763 PyPI packages (3,968 package versions) declared with `stdio` transport in the official MCP Registry. A package counts as two versions when its declared version and its latest release differ.
 - After the first full pass, each daily batch runs new package versions and retries only.
+- Scale on 2026-12-08 (`sandbox_summary`, latest run per `package@version`): 45,931 npm versions of 20,958 packages and 14,682 PyPI versions of 6,011 packages, including versions that are no longer the declared or latest version. 30,994 npm versions and 6,783 PyPI versions answered `tools/list` on their latest run.
 - Since 2026-12-08 the results are public: the lookup API (`?menu=stdio`, and inside `install-check` and the full record), the remote MCP `get_lowdown` (`install-check` and the full record) and the server pages. They are not yet in the daily dataset files.
 - Terms: results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance.
 

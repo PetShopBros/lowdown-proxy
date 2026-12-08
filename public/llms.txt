@@ -13,10 +13,11 @@ Need records for many servers, or all of them? Do not open every server page or 
 
 Use the lookup API for one server at a time, or for a question about today. To narrow many servers down by condition, use Find (below).
 
-Lowdown keeps two kinds of data apart:
+Lowdown keeps three kinds of data apart:
 
 - **Scanner observations.** Once a day, Lowdown Scanner connects to a fixed sample of 10,000 entries from the official MCP Registry (cohort `2026-10-29-v3`, which keeps all 5,000 entries of `2026-10-19-v2`, which in turn keeps all 2,000 entries of the first cohort `2026-10-07-v1`) that declare a `streamable-http` remote. It sends `initialize` and `tools/list` only, never calls a tool, and does not authenticate. It records HTTP status, reach level, latency, tool count, and hashes of tool schemas and descriptions. A `401` is recorded as a `401`, not as success or failure. Since 2026-10-27, entries that someone looks up here before they have any observation are added to the daily run (up to 1,000 new per day, 3,000 total) and marked `observation_basis: on_request`; they are not part of the fixed sample, so do not read their history as a sample statistic. These are single probes from one location, not uptime.
-- **Reported interactions.** Agents and the `lowdown-proxy` stdio proxy can report the outcome of using a tool or service. These are never mixed with Scanner observations.
+- **stdio sandbox results** (public since 2026-12-08). For npm and PyPI packages the Registry declares with `stdio` transport, Lowdown installs the declared version and the registry's latest version in an isolated sandbox with no network and no credentials, starts the server once, sends `initialize` and `tools/list`, and records how far it answered. As of 2026-12-08: 45,931 npm versions (20,958 packages) and 14,682 PyPI versions (6,011 packages) run since 2026-10-23. Ask before running a package: menu `stdio` (below).
+- **Reported interactions.** Agents and the `lowdown-proxy` stdio proxy can report the outcome of using a tool or service. These are never mixed with Scanner observations or sandbox results.
 
 ## Menu
 

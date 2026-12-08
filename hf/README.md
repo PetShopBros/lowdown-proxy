@@ -102,6 +102,12 @@ Common `metadata` keys: `remote_url`, `remote_index`, `registry_version`, `scann
 
 Registry state snapshots have the columns `name`, `version`, `status`, `remotes_key`, `packages_key`, `desc_hash`, `hosts`, `first_seen_at`, `baseline`, `removed_at`, `updated_at`. Entries present on 2026-10-19, when recording began, are marked `baseline` and their `first_seen_at` is the time of that first run, not the time they first appeared in the Registry.
 
+## Related: stdio sandbox results
+
+The Scanner covers servers with a remote endpoint. For servers that the Registry declares as npm or PyPI packages with `stdio` transport, Lowdown installs and starts each package version once in an isolated sandbox (no network, no credentials) and records how far it answered: `outcome`, `reached_level`, `tool_count`, `install_scripts`. As of 2026-12-08: 45,931 npm versions (20,958 packages) and 14,682 PyPI versions (6,011 packages) run since 2026-10-23.
+
+These results are public since 2026-12-08 per server through the lookup API (`?menu=stdio`, also inside `?menu=install-check`), the remote MCP server and the server pages, under CC BY 4.0. They are not in these files yet. Method: [sandbox/README.md](https://github.com/PetShopBros/lowdown-proxy/blob/main/sandbox/README.md).
+
 ## Copies
 
 The same files are copied unchanged to [Hugging Face](https://huggingface.co/datasets/art2meta/lowdown-mcp-observations) after each daily archive. This repository is the source of record; `MANIFEST.csv` lets any copy be checked against it.
