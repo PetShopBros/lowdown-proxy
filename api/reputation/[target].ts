@@ -640,6 +640,8 @@ interface Evidence {
   changeFacts?: string[];
   /** stdio 샌드박스 결과 (SANDBOX_PUBLIC=1 일 때만) */
   sandbox?: Array<Record<string, unknown>>;
+  /** 공개 마감일(SANDBOX_PUBLIC_UNTIL). null 이면 마감 없음 */
+  sandboxUntil?: string | null;
   /** npm:/pypi: 입력인데 그 패키지를 선언한 Registry 항목이 없음(형식 검사 통과한 이름) */
   undeclared?: { type: PackageInputType; ident: string };
   /** 이 Registry 항목의 Lowdown 서버 기록 페이지(lowdown-pages 에 있을 때만) */
@@ -1808,7 +1810,7 @@ function evidenceFields(ev: Evidence | null, lookup: ScannerLookup | null): Reco
     out.packages = ev.packages;
     out.packages_note = packagesNote(ev.packages);
   }
-  const sb = sandboxFields(ev?.sandbox);
+  const sb = sandboxFields(ev?.sandbox, ev?.sandboxUntil ?? null);
   if (sb) Object.assign(out, sb);
   const scanner = scannerFields(lookup);
   if (scanner.scanner && ev?.scannerExtra && lookup?.summary) {
@@ -2188,6 +2190,18 @@ export const SANDBOX_NOTE =
 export const SANDBOX_TERMS =
   `Sandbox results published from ${SANDBOX_PUBLIC_SINCE} are released under CC BY 4.0 and stay published. ` +
   "Results recorded after a later date may be offered under different terms; that date will be announced in advance.";
+/**
+ * 공개 마감일(유료 전환용 스위치, 환경변수 SANDBOX_PUBLIC_UNTIL, YYYY-MM-DD·UTC·그날 포함).
+ * 비어 있으면 마감 없음(지금). 날짜를 넣으면 그날까지 실행된 결과만 싣고, 응답에 sandbox_public_until 로 그 날짜를 밝힌다.
+ * 공개 데이터셋(scanner/archive-lib.ts sandboxPublicUntil)도 같은 이름·같은 규칙을 쓴다 → Vercel·GitHub 에 같은 값을 넣는다.
+ * 형식이 틀리면 invalid → 잘못 공개하지 않도록 sandbox 블록을 싣지 않는다.
+ */
+export function sandboxCutoff(raw: string | undefined): { ok: true; until: string | null } | { ok: false } {
+  const v = (raw ?? "").trim();
+  if (v === "") return { ok: true, until: null };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) return { ok: false };
+  return { ok: true, until: v };
+}
 /** 패키지당 싣는 최대 행 수(선언 버전·최신 버전이 다를 때 둘 다) */
 const SANDBOX_ROWS_PER_PACKAGE = 2;
 const SAFE_VERSION_OUT = /^[0-9A-Za-z.+!-]{1,80}$/;
@@ -2215,7 +2229,7 @@ export function sandboxDeclared(declared: DeclaredPackage[]): Map<string, Map<st
  * 선언 버전과 같거나 레지스트리 최신(npm_latest·pypi_latest)으로 돌린 행만, 패키지당 최근 SANDBOX_ROWS_PER_PACKAGE 개, 허용 값만.
  * 행에 registry_type 이 없으면 npm 으로 본다(10/26 요약 뷰 첫 판과 같은 모양).
  */
-export function shapeSandbox(declared: DeclaredPackage[], rows: ReadonlyArray<Record<string, any>>): Array<Record<string, unknown>> {
+export function shapeSandbox(declared: DeclaredPackage[], rows: ReadonlyArray<Record<string, any>>, until: string | null = null): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
   const wanted = sandboxDeclared(declared);
   for (const [registry, byKey] of wanted) {
@@ -2225,6 +2239,7 @@ export function shapeSandbox(declared: DeclaredPackage[], rows: ReadonlyArray<Re
       const mine = rows
         .filter((r) => (r.registry_type ?? "npm") === registry && typeof r.ident === "string" && sandboxKey(registry, r.ident) === key)
         .filter((r) => typeof r.version === "string" && SAFE_VERSION_OUT.test(r.version) && SANDBOX_OUTCOMES.has(r.outcome) && [0, 1, 2].includes(r.reached_level))
+        .filter((r) => until === null || (typeof r.observed_at === "string" && r.observed_at.slice(0, 10) <= until))
         .filter((r) => versions.has(r.version) || (Array.isArray(r.sources) && r.sources.includes(latestSource)))
         .sort((a, b) => (String(a.observed_at) < String(b.observed_at) ? 1 : -1))
         .slice(0, SANDBOX_ROWS_PER_PACKAGE);
@@ -2247,15 +2262,17 @@ export function shapeSandbox(declared: DeclaredPackage[], rows: ReadonlyArray<Re
   return out;
 }
 
-/** 응답에 싣는 sandbox 필드 묶음(본문·메뉴 응답이 같은 모양을 쓰게 한 곳에서 만든다). 결과가 없으면 null. */
-export function sandboxFields(rows: ReadonlyArray<Record<string, unknown>> | undefined): Record<string, unknown> | null {
+/** 응답에 싣는 sandbox 필드 묶음(본문·메뉴 응답이 같은 모양을 쓰게 한 곳에서 만든다). 결과가 없으면 null. 마감일이 있으면 sandbox_public_until 을 덧붙인다. */
+export function sandboxFields(rows: ReadonlyArray<Record<string, unknown>> | undefined, until: string | null = null): Record<string, unknown> | null {
   if (!rows || rows.length === 0) return null;
-  return { sandbox: rows, sandbox_note: SANDBOX_NOTE, sandbox_terms: SANDBOX_TERMS };
+  return { sandbox: rows, sandbox_note: SANDBOX_NOTE, sandbox_terms: SANDBOX_TERMS, ...(until ? { sandbox_public_until: until } : {}) };
 }
 
 /** 스위치(SANDBOX_PUBLIC=1)가 켜져 있을 때만 요약 뷰를 읽어 ev.sandbox 를 채운다. 실패하면 블록 없이 계속. */
 async function attachSandbox(supabase: any, ev: Evidence, declared: DeclaredPackage[]): Promise<void> {
   if (process.env.SANDBOX_PUBLIC !== "1") return;
+  const cutoff = sandboxCutoff(process.env.SANDBOX_PUBLIC_UNTIL);
+  if (!cutoff.ok) return; // 마감일 형식이 틀리면 싣지 않는다(잘못 공개하지 않게)
   const wanted = sandboxDeclared(declared);
   if (wanted.size === 0) return;
   try {
@@ -2274,8 +2291,11 @@ async function attachSandbox(supabase: any, ev: Evidence, declared: DeclaredPack
     const results = await Promise.all(reads);
     const rows: Array<Record<string, any>> = [];
     for (const r of results) if (!r.error && Array.isArray(r.data)) rows.push(...r.data);
-    const shaped = shapeSandbox(declared, rows);
-    if (shaped.length > 0) ev.sandbox = shaped;
+    const shaped = shapeSandbox(declared, rows, cutoff.until);
+    if (shaped.length > 0) {
+      ev.sandbox = shaped;
+      ev.sandboxUntil = cutoff.until;
+    }
   } catch {
     // 샌드박스 요약 조회 실패 → 블록 없이 계속
   }
@@ -2412,7 +2432,7 @@ function addDish(out: Body, b: Body, dish: string): void {
       break;
     case "stdio":
       // 샌드박스 결과는 packages 와 따로 둔다(출처·조건이 다름: 레지스트리 메타데이터 vs 격리 실행). 값이 없으면 싣지 않는다.
-      for (const k of ["sandbox", "sandbox_note", "sandbox_terms"]) if (b[k] !== undefined) out[k] = b[k];
+      for (const k of ["sandbox", "sandbox_note", "sandbox_terms", "sandbox_public_until"]) if (b[k] !== undefined) out[k] = b[k];
       break;
     case "tools":
       mergeScanner(scannerPart(sc, ["definition_changes"]));

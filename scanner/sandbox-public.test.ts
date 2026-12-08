@@ -163,3 +163,40 @@ describe('응답 필드·메뉴', () => {
     assert.equal(evidenceLevels({}).present.includes('sandbox_protocol_check'), false);
   });
 });
+
+// 공개 마감일(유료 전환용 스위치, SANDBOX_PUBLIC_UNTIL): 비우면 전부, 날짜면 그날까지, 형식이 틀리면 싣지 않음
+describe('공개 마감일 스위치', () => {
+  type Cut = (raw: string | undefined) => { ok: boolean; until?: string | null };
+  const loadCut = async () => (await import('../api/reputation/[target].ts' as string)) as Mod & {
+    sandboxCutoff: Cut;
+    shapeSandbox: (declared: Declared, rows: Array<Record<string, unknown>>, until?: string | null) => Array<Record<string, unknown>>;
+    sandboxFields: (rows: Array<Record<string, unknown>> | undefined, until?: string | null) => Record<string, unknown> | null;
+  };
+
+  test('sandboxCutoff: 비우면 마감 없음, 날짜는 그대로, 형식이 틀리면 ok:false', async () => {
+    const { sandboxCutoff } = await loadCut();
+    assert.deepEqual(sandboxCutoff(undefined), { ok: true, until: null });
+    assert.deepEqual(sandboxCutoff(' '), { ok: true, until: null });
+    assert.deepEqual(sandboxCutoff('2027-02-28'), { ok: true, until: '2027-02-28' });
+    assert.deepEqual(sandboxCutoff('2027/02/28'), { ok: false });
+    assert.deepEqual(sandboxCutoff('2027-13-40'), { ok: false });
+  });
+
+  test('shapeSandbox: 마감일이 있으면 그날(UTC)까지 실행된 행만', async () => {
+    const { shapeSandbox } = await loadCut();
+    const declared = [{ type: 'npm', identifier: 'pkg', version: '1.0.0' }];
+    const rows = [row({ observed_at: '2027-02-28T23:59:59Z' }), row({ version: '1.1.0', sources: ['npm_latest'], observed_at: '2027-03-01T00:00:01Z' })];
+    assert.deepEqual(shapeSandbox(declared, rows).map((r) => r.version), ['1.1.0', '1.0.0']);
+    assert.deepEqual(shapeSandbox(declared, rows, '2027-02-28').map((r) => r.version), ['1.0.0']);
+    assert.deepEqual(shapeSandbox(declared, rows, '2027-01-01'), []);
+  });
+
+  test('sandboxFields: 마감일이 있으면 sandbox_public_until 로 밝히고, 없으면 그 필드가 없다', async () => {
+    const { sandboxFields, applyMenu } = await loadCut();
+    assert.equal('sandbox_public_until' in sandboxFields([{ registry: 'npm' }])!, false);
+    const f = sandboxFields([{ registry: 'npm' }], '2027-02-28')!;
+    assert.equal(f.sandbox_public_until, '2027-02-28');
+    const m = applyMenu({ target: 't', ...f }, 'stdio');
+    assert.equal(m.sandbox_public_until, '2027-02-28');
+  });
+});

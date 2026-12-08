@@ -863,7 +863,7 @@ export const RECORDS_SECTION: readonly string[] = [
       ['Payment conditions: HTTP 402 at `initialize` or `tools/list` with stated x402, MPP or L402 terms, and payment support declared in a server card or an ERC-8004 registration file. Lowdown does not pay.', 'Per server', 'menu `payment`'],
       ['Interactions reported by agents and by the `lowdown-proxy` stdio proxy. Kept apart from observations and not verified by Lowdown.', 'Per server', 'menu `agent-reports`; `compare_tools`'],
       ['Radar: rule-based facts about declared packages (P1–P7) and tool definitions (R1–R3), since 2026-10-26.', 'Rules yes, results no (totals in section 6)', 'rules: scanner/RADAR.md (section 7)'],
-      ['stdio sandbox: declared packages installed in isolation and checked with `initialize` and `tools/list` over stdio, since 2026-10-23.', 'Per server since 2026-12-08 (latest run per package version); not in the dataset', 'menu `stdio`; method: sandbox/README.md (section 7)'],
+      ['stdio sandbox: declared packages installed in isolation and checked with `initialize` and `tools/list` over stdio, since 2026-10-23.', 'Yes, daily dataset since 2026-12-08 (`stdio_sandbox`, every run from 2026-10-23); per server, the latest run per package version', 'menu `stdio`; dataset `stdio_sandbox`; method: sandbox/README.md (section 7)'],
     ],
   ),
   '',

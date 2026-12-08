@@ -1254,6 +1254,23 @@ describe('stdio 샌드박스 블록 (조회 API)', () => {
     assert.deepEqual(ic.body.not_yet_included.map((x: any) => x.menu), ['radar']);
   });
 
+  test('공개 마감일(SANDBOX_PUBLIC_UNTIL)이 있으면 그날까지의 행만 + sandbox_public_until, 형식이 틀리면 블록 없음', async () => {
+    const prev = process.env.SANDBOX_PUBLIC_UNTIL;
+    try {
+      process.env.SANDBOX_PUBLIC_UNTIL = '2026-11-20';
+      const r = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { nc: '1' }));
+      assert.deepEqual((r.body.sandbox as any[]).map((x) => x.registry), ['npm']); // pypi 행은 11-21 실행 → 빠짐
+      assert.equal(r.body.sandbox_public_until, '2026-11-20');
+      process.env.SANDBOX_PUBLIC_UNTIL = 'soon';
+      const bad = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { nc: '1' }));
+      assert.equal(bad.status, 200);
+      assert.equal('sandbox' in bad.body, false);
+    } finally {
+      if (prev === undefined) delete process.env.SANDBOX_PUBLIC_UNTIL;
+      else process.env.SANDBOX_PUBLIC_UNTIL = prev;
+    }
+  });
+
   test('sandbox_summary 읽기가 실패해도 나머지 기록은 200 으로 나가고 sandbox 블록만 빠진다', async () => {
     failTables = new Set(['sandbox_summary']);
     const r = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { nc: '1' }));

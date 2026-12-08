@@ -166,3 +166,78 @@ describe('날짜별 보관 — DB 입출력', () => {
     await assert.rejects(fetchRegistryChangesDay(cfg, '2026-10-20', { fetchImpl: err }), /HTTP 401/);
   });
 });
+
+// stdio 샌드박스 공개 데이터셋 (2026-12-08): 허용 열만, 2026-10-23부터, 공개 마감일 스위치
+describe('날짜별 보관 — stdio 샌드박스', () => {
+  test('경로·MANIFEST: stdio_sandbox 는 알려진 데이터셋, 날짜별 CSV.gz', async () => {
+    const lib = await import('./archive-lib.ts');
+    assert.equal(pathFor('stdio_sandbox', '2026-12-07'), 'stdio_sandbox/daily/2026/12/2026-12-07.csv.gz');
+    const text = serializeManifest([entry({ dataset: 'stdio_sandbox', day: '2026-10-23', path: 'stdio_sandbox/daily/2026/10/2026-10-23.csv.gz', rows: 10 })]);
+    assert.equal(parseManifest(text)[0]!.dataset, 'stdio_sandbox');
+    assert.equal(lib.SANDBOX_FROM, '2026-10-23');
+  });
+
+  test('공개 마감일: 비우면 마감 없음, 날짜면 그날까지(포함), 형식이 틀리면 멈춘다', async () => {
+    const { sandboxPublicUntil, sandboxPublicDays } = await import('./archive-lib.ts');
+    assert.equal(sandboxPublicUntil(undefined), null);
+    assert.equal(sandboxPublicUntil('  '), null);
+    assert.equal(sandboxPublicUntil('2027-02-28'), '2027-02-28');
+    assert.throws(() => sandboxPublicUntil('2027/02/28'), /YYYY-MM-DD/);
+    assert.throws(() => sandboxPublicUntil('2027-13-40'), /YYYY-MM-DD/);
+    const now = new Date('2026-10-27T00:43:00Z');
+    assert.deepEqual(sandboxPublicDays(now, null), ['2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26']);
+    assert.deepEqual(sandboxPublicDays(now, '2026-10-24'), ['2026-10-23', '2026-10-24']);
+    assert.deepEqual(sandboxPublicDays(now, '2026-10-01'), []);
+  });
+
+  test('공개 행: 허용 열만, sources 는 ; 로, tool_count·install_scripts 는 metadata 문자열에서 모양을 고정', async () => {
+    const { toSandboxRow, SANDBOX_COLUMNS } = await import('./archive-lib.ts');
+    const row = toSandboxRow({
+      id: 9, observed_at: '2026-12-01T22:06:12.81+00:00', registry_type: 'npm', ident: '@a/b', version: '1.0.0', registry_name: 'io.github.a/b',
+      sources: ['declared', 'npm_latest'], outcome: 'ok', reached_level: 2, runner_version: '0.3.0', tool_count: '9', install_scripts: 'true',
+      args: ['--key=secret'], metadata: { tool_set_hash: 'h' }, stderr_bytes: 5,
+    });
+    assert.deepEqual(Object.keys(row), [...SANDBOX_COLUMNS]);
+    assert.equal(row.sources, 'declared;npm_latest');
+    assert.equal(row.tool_count, 9);
+    assert.equal(row.install_scripts, true);
+    assert.equal(JSON.stringify(row).includes('secret'), false);
+    const odd = toSandboxRow({ tool_count: 'x', install_scripts: null, registry_name: 5, sources: 'nope' });
+    assert.equal(odd.tool_count, null);
+    assert.equal(odd.install_scripts, false);
+    assert.equal(odd.registry_name, null);
+    assert.equal(odd.sources, null);
+  });
+
+  test('하루치 읽기: 공개할 값만 select(metadata 전체·args 를 읽지 않음), observed_at·id 순 페이지, 실패는 예외', async () => {
+    const { fetchSandboxRunsDay } = await import('./archive-lib.ts');
+    const urls: string[] = [];
+    const pages = [
+      [{ id: 1, observed_at: '2026-12-01T01:00:00Z', registry_type: 'npm', ident: 'a', version: '1', sources: ['declared'], outcome: 'ok', reached_level: 2, runner_version: '0.3.0', tool_count: '3', install_scripts: null }],
+      [],
+    ];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify(pages.shift() ?? []), { status: 200 });
+    }) as typeof fetch;
+    const rows = await fetchSandboxRunsDay(cfg, '2026-12-01', { fetchImpl, pageSize: 1 });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.tool_count, 3);
+    const u = new URL(urls[0]!);
+    assert.equal(u.pathname, '/rest/v1/sandbox_runs');
+    const select = u.searchParams.get('select')!;
+    assert.match(select, /tool_count:metadata->>tool_count/);
+    assert.doesNotMatch(select, /(^|,)metadata(,|$)/);
+    assert.doesNotMatch(select, /args|stderr|hash/);
+    assert.deepEqual(u.searchParams.getAll('observed_at'), ['gte.2026-12-01T00:00:00.000Z', 'lt.2026-12-02T00:00:00.000Z']);
+    assert.equal(u.searchParams.get('order'), 'observed_at.asc,id.asc');
+    const err = (async () => new Response('x', { status: 401 })) as typeof fetch;
+    await assert.rejects(fetchSandboxRunsDay(cfg, '2026-12-01', { fetchImpl: err }), /HTTP 401/);
+  });
+
+  test('CSV: 헤더는 공개 열 순서, 행이 0이어도 헤더만 있는 파일', async () => {
+    const { SANDBOX_COLUMNS } = await import('./archive-lib.ts');
+    const csv = gunzipSync(gzipFile(toCsv(SANDBOX_COLUMNS, [])).data).toString('utf8');
+    assert.equal(csv, `${SANDBOX_COLUMNS.join(',')}\n`);
+  });
+});

@@ -129,6 +129,7 @@ Where it appears:
 - HTTP API: `?menu=stdio`, and inside `?menu=install-check` and the full record (`sandbox`, `sandbox_note`, `sandbox_terms`).
 - Remote MCP server: `get_lowdown` with `menu: "install-check"` or without a menu.
 - Server pages: a "Does its declared package start?" section, a line in "At a glance", the `stdio` part of the page, and `checks.stdio_sandbox` in the page's evidence snapshot.
+- Daily dataset: every run since 2026-10-23, one CSV per UTC day in [`stdio_sandbox/`](https://github.com/PetShopBros/lowdown-data/tree/main/stdio_sandbox) of [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data) (CC BY 4.0, listed in `MANIFEST.csv` and signed daily), copied to [Hugging Face](https://huggingface.co/datasets/art2meta/lowdown-mcp-observations).
 
 Each result is a fact about one start under these conditions, with its date. It is not a rating of the package.
 Results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance.
@@ -388,7 +389,7 @@ Registry가 `stdio`로 선언한 패키지마다, 선언 버전과 레지스트�
 
 격리 조건 요약: gVisor 컨테이너, `npm install --ignore-scripts`, PyPI는 휠만(빌드 코드 실행 없음), 실행할 때 네트워크 없음·읽기 전용 파일 시스템·권한 없음·일반 사용자·시간 제한. 전체 방법은 [sandbox/README.md](./sandbox/README.md)에 있습니다.
 
-조회: `GET https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=stdio` (설치 전 확인 세트 `?menu=install-check`와 전체 기록에도 들어 있음). 원격 MCP의 `get_lowdown`은 `install-check`와 전체 조회로, 서버 페이지는 "Does its declared package start?" 절·At a glance 한 줄·`stdio` 메뉴 페이지·evidence snapshot의 `checks.stdio_sandbox`로 보여 줍니다.
+조회: `GET https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=stdio` (설치 전 확인 세트 `?menu=install-check`와 전체 기록에도 들어 있음). 원격 MCP의 `get_lowdown`은 `install-check`와 전체 조회로, 서버 페이지는 "Does its declared package start?" 절·At a glance 한 줄·`stdio` 메뉴 페이지·evidence snapshot의 `checks.stdio_sandbox`로 보여 줍니다. 2026-10-23부터의 모든 실행 기록은 매일 공개 데이터셋 [lowdown-data의 `stdio_sandbox/`](https://github.com/PetShopBros/lowdown-data/tree/main/stdio_sandbox)에 하루 한 파일(CSV, CC BY 4.0)로 쌓이고, `MANIFEST.csv`와 매일 서명에 함께 묶입니다.
 
 각 결과는 이 조건에서 한 번 띄운 사실과 그 날짜이며, 패키지에 대한 평가가 아닙니다. 2026-12-08부터 공개한 결과는 CC BY 4.0으로 계속 공개됩니다. 이후 특정 날짜부터 기록되는 결과는 다른 조건으로 제공될 수 있으며, 그 날짜는 미리 알립니다.
 

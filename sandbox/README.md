@@ -24,7 +24,7 @@ Each answer says how far the server got (`outcome`, `reached_level`), how many t
 - Scope on 2026-11-09: 9,837 npm packages (18,101 package versions) and 1,763 PyPI packages (3,968 package versions) declared with `stdio` transport in the official MCP Registry. A package counts as two versions when its declared version and its latest release differ.
 - After the first full pass, each daily batch runs new package versions and retries only.
 - Scale on 2026-12-08 (`sandbox_summary`, latest run per `package@version`): 45,931 npm versions of 20,958 packages and 14,682 PyPI versions of 6,011 packages, including versions that are no longer the declared or latest version. 30,994 npm versions and 6,783 PyPI versions answered `tools/list` on their latest run.
-- Since 2026-12-08 the results are public: the lookup API (`?menu=stdio`, and inside `install-check` and the full record), the remote MCP `get_lowdown` (`install-check` and the full record) and the server pages. They are not yet in the daily dataset files.
+- Since 2026-12-08 the results are public: the lookup API (`?menu=stdio`, and inside `install-check` and the full record), the remote MCP `get_lowdown` (`install-check` and the full record), the server pages, and the daily dataset files (`stdio_sandbox/`, one file per UTC day from 2026-10-23).
 - Terms: results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance.
 
 This page is the specification: what is run, under which conditions, and what each result means.
@@ -179,8 +179,11 @@ Where it appears:
 - `?menu=stdio`, and inside `?menu=install-check` and the full record.
 - The remote MCP server: `get_lowdown` with `install-check` or without a menu.
 - Server pages: a section and an "At a glance" line when there is a result, the `stdio` menu page, and `checks.stdio_sandbox` in the evidence snapshot.
+- Daily dataset ([PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data), copied to Hugging Face): `stdio_sandbox/daily/YYYY/MM/YYYY-MM-DD.csv.gz`, one row per run, from 2026-10-23, written by the daily backup for each closed UTC day and listed in `MANIFEST.csv` (signed daily with the other archive files). Columns: `observed_at`, `registry_type`, `ident`, `version`, `registry_name`, `sources` (`;`-separated), `outcome`, `reached_level`, `tool_count`, `install_scripts`, `runner_version`. The lookup API shows the latest run per package version; the files keep every run.
 
 Terms: results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance. Nothing published is withdrawn, and nothing is deleted.
+
+How the terms can change: one setting, `SANDBOX_PUBLIC_UNTIL` (a UTC day, inclusive), used by both the lookup API and the daily backup. Empty means no cut-off, which is the case today. When a date is set, answers carry only results run up to that day and say so in `sandbox_public_until`, and the dataset gets no files after that day. Files and answers already published stay published. The date is announced before it is set.
 
 Switch: the API reads `sandbox_summary` only when the Vercel environment variable `SANDBOX_PUBLIC=1` is set and the view is readable (`grant select on sandbox_summary to anon, authenticated;`). Without both, no `sandbox` field appears at all (not an empty list), so "not published" is never shown as "no result".
 

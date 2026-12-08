@@ -1,6 +1,7 @@
 // 날짜별 보관 — lowdown-data 저장소에 닫힌 날(UTC)마다 CSV.gz 1개 + MANIFEST.csv
 // 사용: node scanner/archive.ts <outDir> [--dry-run] [--max-days N]
 // 필수 환경변수: LOWDOWN_SUPABASE_URL, LOWDOWN_SCANNER_KEY
+// 선택 환경변수: SANDBOX_PUBLIC_UNTIL (YYYY-MM-DD) — stdio 샌드박스 공개 데이터셋의 마감일(그날 포함). 비우면 마감 없음.
 // 규칙: 한 번 쓴 파일은 다시 쓰지 않는다. DB 행 수와 다르면 쓰지 않고 실패한다.
 //       디스크와 MANIFEST 가 어긋나면 아무것도 쓰지 않고 실패한다(사람이 확인).
 
@@ -11,6 +12,7 @@ import {
   countRows,
   dayRange,
   fetchRegistryChangesDay,
+  fetchSandboxRunsDay,
   gzipFile,
   MANIFEST_FILE,
   type ManifestEntry,
@@ -21,6 +23,9 @@ import {
   planDays,
   REGISTRY_CHANGE_COLUMNS,
   REGISTRY_CHANGES_FROM,
+  SANDBOX_COLUMNS,
+  sandboxPublicDays,
+  sandboxPublicUntil,
   serializeManifest,
   snapshotDue,
   toCsv,
@@ -62,11 +67,18 @@ async function main(): Promise<void> {
 
   const obsPlan = planDays('observations', closedDays(OBSERVATIONS_FROM, now), manifest, exists);
   const chgPlan = planDays('registry_changes', closedDays(REGISTRY_CHANGES_FROM, now), manifest, exists);
-  const conflicts = [...obsPlan.conflicts, ...chgPlan.conflicts];
+  let sandboxUntil: string | null;
+  try {
+    sandboxUntil = sandboxPublicUntil(process.env.SANDBOX_PUBLIC_UNTIL);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : 'SANDBOX_PUBLIC_UNTIL invalid');
+  }
+  const sbxPlan = planDays('stdio_sandbox', sandboxPublicDays(now, sandboxUntil), manifest, exists);
+  const conflicts = [...obsPlan.conflicts, ...chgPlan.conflicts, ...sbxPlan.conflicts];
   for (const e of manifest) if (!exists(e.path)) conflicts.push(`${e.path}: in MANIFEST but file missing`);
   if (conflicts.length > 0) fail(`보관 파일과 MANIFEST 가 어긋납니다(아무것도 쓰지 않음):\n${[...new Set(conflicts)].join('\n')}`);
 
-  console.log(`plan: observations ${obsPlan.todo.length} day(s), registry_changes ${chgPlan.todo.length} day(s), dry_run=${dryRun}`);
+  console.log(`plan: observations ${obsPlan.todo.length} day(s), registry_changes ${chgPlan.todo.length} day(s), stdio_sandbox ${sbxPlan.todo.length} day(s) (public until ${sandboxUntil ?? 'no cutoff'}), dry_run=${dryRun}`);
 
   const write = (entry: Omit<ManifestEntry, 'written_at'>, data: Buffer) => {
     const full = join(outDir, entry.path);
@@ -104,6 +116,18 @@ async function main(): Promise<void> {
     written++;
   }
 
+  // 2-1) stdio 샌드박스 실행 기록 — 날짜별 CSV.gz (공개 열만, 마감일까지)
+  for (const day of sbxPlan.todo.slice(0, maxDays)) {
+    const rows = await fetchSandboxRunsDay(cfg, day);
+    const count = await countRows(cfg, 'sandbox_runs', observationDayFilters(day));
+    if (rows.length !== count) fail(`stdio_sandbox ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
+    const gz = gzipFile(toCsv(SANDBOX_COLUMNS, rows));
+    console.log(`stdio_sandbox ${day}: ${rows.length} rows, ${gz.bytes} B`);
+    dayFiles++;
+    if (!dryRun) write({ dataset: 'stdio_sandbox', day, path: pathFor('stdio_sandbox', day), rows: rows.length, bytes: gz.bytes, sha256: gz.sha256 }, gz.data);
+    written++;
+  }
+
   // 3) Registry 상태 스냅샷 — 매달 1회 (변경 이벤트만으로는 기준선을 복원할 수 없으므로)
   const snapDay = snapshotDue(manifest, now);
   if (snapDay && !exists(pathFor('registry_state_snapshot', snapDay))) {
@@ -130,7 +154,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const left = obsPlan.todo.length + chgPlan.todo.length - dayFiles;
+  const left = obsPlan.todo.length + chgPlan.todo.length + sbxPlan.todo.length - dayFiles;
   console.log(`archive done: written ${written}${dryRun ? ' (dry-run, not written)' : ''}, remaining ${Math.max(0, left)}, audit_mismatch ${mismatch}`);
   setOutput('written', written);
   setOutput('audit_mismatch', mismatch);

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { csvEscape, supabaseHeaders, type SupabaseConfig } from './lib.ts';
 
-export type ArchiveDataset = 'observations' | 'registry_changes' | 'registry_state_snapshot' | 'observations_parquet';
+export type ArchiveDataset = 'observations' | 'registry_changes' | 'registry_state_snapshot' | 'observations_parquet' | 'stdio_sandbox';
 
 export interface ManifestEntry {
   dataset: ArchiveDataset;
@@ -22,11 +22,13 @@ export interface ManifestEntry {
 
 export const MANIFEST_FILE = 'MANIFEST.csv';
 export const MANIFEST_COLUMNS = ['dataset', 'day', 'path', 'rows', 'bytes', 'sha256', 'written_at'] as const;
-const DATASETS: readonly ArchiveDataset[] = ['observations', 'registry_changes', 'registry_state_snapshot', 'observations_parquet'];
+const DATASETS: readonly ArchiveDataset[] = ['observations', 'registry_changes', 'registry_state_snapshot', 'observations_parquet', 'stdio_sandbox'];
 
 // 보관 시작일: 관찰은 첫 실행일, Registry 변경은 기준선(10/19) 다음 기록부터 존재
 export const OBSERVATIONS_FROM = '2026-10-06';
 export const REGISTRY_CHANGES_FROM = '2026-10-19';
+// stdio 샌드박스 실행 기록: 첫 실행일(2026-10-23 UTC). 공개 2026-12-08(이반 결정) — 그날 과거분까지 한꺼번에 보관한다.
+export const SANDBOX_FROM = '2026-10-23';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -41,6 +43,8 @@ export function pathFor(dataset: ArchiveDataset, day: string): string {
       return `registry_state/snapshots/${day}.csv.gz`;
     case 'observations_parquet':
       return `scanner_observations/parquet/${day}.parquet`;
+    case 'stdio_sandbox':
+      return `stdio_sandbox/daily/${y}/${m}/${day}.csv.gz`;
   }
 }
 
@@ -195,6 +199,85 @@ export async function fetchRegistryChangesDay(cfg: SupabaseConfig, day: string, 
     const page = (await res.json()) as Array<Record<string, unknown>>;
     if (!Array.isArray(page)) throw new Error('registry_changes read failed: unexpected response');
     out.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return out;
+}
+
+// ─────────────────────────────────────────────
+// stdio 샌드박스 실행 기록 (공개 데이터셋, 2026-12-08)
+// ─────────────────────────────────────────────
+// 원본: sandbox_runs(실행 1번 = 1행). 공개 열은 조회 API 의 sandbox 블록과 같은 범위 + registry_name.
+//   넣지 않는 것: 실행 인자(args), 환경변수 수, 해시, stderr 바이트, 도구 정의, 행동 관측(sandbox_observe_*).
+//   열을 늘릴 때는 날짜를 정해 그날부터 새 열이 생기게 한다(이미 쓴 파일은 바꾸지 않음).
+// 공개 마감일(SANDBOX_PUBLIC_UNTIL, 유료 전환용 스위치): 비어 있으면 닫힌 날 전부 공개.
+//   날짜(YYYY-MM-DD, UTC, 그날 포함)를 넣으면 그날까지만 이 공개 데이터셋에 쓴다. 이미 쓴 파일은 그대로 남는다(회수 없음).
+//   그 뒤 날짜의 기록은 비공개 보관(lowdown-private sandbox_runs)에 계속 쌓인다.
+//   조회 API 도 같은 이름의 환경변수로 같은 날짜를 쓴다(api/reputation/[target].ts sandboxPublicUntil).
+
+export const SANDBOX_COLUMNS = [
+  'observed_at', 'registry_type', 'ident', 'version', 'registry_name', 'sources',
+  'outcome', 'reached_level', 'tool_count', 'install_scripts', 'runner_version',
+] as const;
+
+/** DB 에서 읽을 열(PostgREST select). metadata 는 공개할 두 값만 꺼낸다 → 해시·인자 등은 아예 읽지 않는다. */
+export const SANDBOX_SELECT =
+  'id,observed_at,registry_type,ident,version,registry_name,sources,outcome,reached_level,runner_version,' +
+  'tool_count:metadata->>tool_count,install_scripts:metadata->>install_scripts';
+
+/** SANDBOX_PUBLIC_UNTIL 값 → 날짜 또는 null(마감 없음). 형식이 틀리면 예외(잘못 공개하지 않게 멈춘다). */
+export function sandboxPublicUntil(raw: string | undefined): string | null {
+  const v = (raw ?? '').trim();
+  if (v === '') return null;
+  if (!DAY.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) throw new Error(`SANDBOX_PUBLIC_UNTIL must be YYYY-MM-DD, got: ${v}`);
+  return v;
+}
+
+/** 공개할 닫힌 날: SANDBOX_FROM 부터 어제(UTC)까지, 마감일이 있으면 그날까지. */
+export function sandboxPublicDays(now: Date, until: string | null): string[] {
+  const days = closedDays(SANDBOX_FROM, now);
+  return until === null ? days : days.filter((d) => d <= until);
+}
+
+/** sandbox_runs 한 행 → 공개 행. 허용 열만, 값 모양을 고정한다. */
+export function toSandboxRow(r: Record<string, unknown>): Record<string, unknown> {
+  const tc = typeof r.tool_count === 'string' && /^[0-9]{1,6}$/.test(r.tool_count) ? Number(r.tool_count) : Number.isInteger(r.tool_count) ? r.tool_count : null;
+  return {
+    observed_at: r.observed_at,
+    registry_type: r.registry_type,
+    ident: r.ident,
+    version: r.version,
+    registry_name: typeof r.registry_name === 'string' ? r.registry_name : null,
+    sources: Array.isArray(r.sources) ? r.sources.filter((x) => typeof x === 'string').join(';') : null,
+    outcome: r.outcome,
+    reached_level: r.reached_level,
+    tool_count: tc,
+    install_scripts: r.install_scripts === true || r.install_scripts === 'true',
+    runner_version: r.runner_version,
+  };
+}
+
+/** 하루치 sandbox_runs (observed_at, id 순 페이지). 실패는 throw. */
+export async function fetchSandboxRunsDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}): Promise<Array<Record<string, unknown>>> {
+  const f = deps.fetchImpl ?? fetch;
+  const pageSize = deps.pageSize ?? 1000;
+  const r = dayRange(day);
+  const base = `${cfg.url.replace(/\/+$/, '')}/rest/v1/sandbox_runs`;
+  const out: Array<Record<string, unknown>> = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const qs = new URLSearchParams({ select: SANDBOX_SELECT, order: 'observed_at.asc,id.asc', limit: String(pageSize), offset: String(offset) });
+    qs.append('observed_at', `gte.${r.start}`);
+    qs.append('observed_at', `lt.${r.end}`);
+    let res: Response;
+    try {
+      res = await f(`${base}?${qs.toString()}`, { headers: supabaseHeaders(cfg.key, { Accept: 'application/json' }), signal: AbortSignal.timeout(30_000) });
+    } catch {
+      throw new Error('sandbox_runs read failed: network');
+    }
+    if (!res.ok) throw new Error(`sandbox_runs read failed: HTTP ${res.status}`);
+    const page = (await res.json()) as Array<Record<string, unknown>>;
+    if (!Array.isArray(page)) throw new Error('sandbox_runs read failed: unexpected response');
+    out.push(...page.map(toSandboxRow));
     if (page.length < pageSize) break;
   }
   return out;

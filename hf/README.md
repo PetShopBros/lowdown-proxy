@@ -35,6 +35,7 @@ This repository holds the public output of the Lowdown Scanner: a daily summary 
 | `scanner_observations/parquet/YYYY-MM.parquet` | The same records for a completed month, in Parquet (zstd). `metadata` keys are expanded into `m_<key>` columns; nested values (such as `retry`) are JSON strings. | Once a month, for the previous month |
 | `registry_changes/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | Changes in Registry declarations detected that day (from 2026-10-19) | Daily, for the previous UTC day |
 | `registry_state/snapshots/YYYY-MM-DD.csv.gz` | Full state of Registry declarations as recorded on that day | Once a month |
+| `stdio_sandbox/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | stdio sandbox runs: npm and PyPI packages that the Registry declares with `stdio` transport, installed and started once in an isolated sandbox (from 2026-10-23). Columns are listed below. | Daily, for the previous UTC day |
 | [`MANIFEST.csv`](MANIFEST.csv) | One line per archived file: `dataset`, `day`, `path`, `rows`, `bytes`, `sha256`, `written_at` | With every new file |
 | `LICENSE` | CC BY 4.0 | |
 
@@ -102,11 +103,27 @@ Common `metadata` keys: `remote_url`, `remote_index`, `registry_version`, `scann
 
 Registry state snapshots have the columns `name`, `version`, `status`, `remotes_key`, `packages_key`, `desc_hash`, `hosts`, `first_seen_at`, `baseline`, `removed_at`, `updated_at`. Entries present on 2026-10-19, when recording began, are marked `baseline` and their `first_seen_at` is the time of that first run, not the time they first appeared in the Registry.
 
-## Related: stdio sandbox results
+## stdio sandbox columns
 
-The Scanner covers servers with a remote endpoint. For servers that the Registry declares as npm or PyPI packages with `stdio` transport, Lowdown installs and starts each package version once in an isolated sandbox (no network, no credentials) and records how far it answered: `outcome`, `reached_level`, `tool_count`, `install_scripts`. As of 2026-12-08: 45,931 npm versions (20,958 packages) and 14,682 PyPI versions (6,011 packages) run since 2026-10-23.
+The Scanner covers servers with a remote endpoint. For servers that the Registry declares as npm or PyPI packages with `stdio` transport, Lowdown installs the declared version and the registry's latest version in an isolated sandbox (gVisor; no network, no credentials and no environment variables at start-up; `npm install --ignore-scripts`; PyPI wheels only), starts the server once, sends `initialize` and `tools/list`, and records how far it answered. No tool is called. One row per run.
 
-These results are public since 2026-12-08 per server through the lookup API (`?menu=stdio`, also inside `?menu=install-check`), the remote MCP server and the server pages, under CC BY 4.0. They are not in these files yet. Method: [sandbox/README.md](https://github.com/PetShopBros/lowdown-proxy/blob/main/sandbox/README.md).
+| Column | Meaning |
+|---|---|
+| `observed_at` | When the run happened (UTC) |
+| `registry_type` | `npm` or `pypi` |
+| `ident` | Package name |
+| `version` | Package version that was run |
+| `registry_name` | The MCP Registry entry that declared the package (empty for the first runs before 2026-10-24) |
+| `sources` | Why this version was run, `;`-separated: `declared` (the version the Registry entry declares), `npm_latest` or `pypi_latest` (the registry's latest version at run time) |
+| `outcome` | How far it got: `ok` (answered `initialize` and `tools/list`), `exited`, `init_timeout`, `install_not_found`, `install_no_matching_dist` and others, defined in [sandbox/README.md](https://github.com/PetShopBros/lowdown-proxy/blob/main/sandbox/README.md#outcomes) |
+| `reached_level` | `0` = no `initialize` answer, `1` = `initialize`, `2` = `tools/list` |
+| `tool_count` | Number of tools in its `tools/list` answer (empty when it did not answer) |
+| `install_scripts` | `true` when the package declares install scripts. They were not run. |
+| `runner_version` | Version of Lowdown's sandbox runner. Runs before 0.2.2 could record `install_version_not_found` from a stale npm cache; such versions were run again and have a later row. |
+
+A row is a fact about one start under these conditions, not a rating of the package: a server that needs an API key or a network connection at start-up records that. Not included: arguments, environment variable names, tool definitions, stderr. As of 2026-12-08 the runs cover 45,931 npm versions of 20,958 packages and 14,682 PyPI versions of 6,011 packages.
+
+Terms: results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance, and files already here stay here.
 
 ## Copies
 
