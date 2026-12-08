@@ -59,6 +59,7 @@
                 "status",
                 "payment",
                 "packages",
+                "stdio",
                 "tools",
                 "declared-vs-observed",
                 "content-flags",
@@ -71,7 +72,7 @@
                 "full"
               ]
             },
-            "description": "Return only the part of the record that answers one question (see https://lowdown-proxy.vercel.app/menu.json). Sets: install-check (before installing: status, payment, packages, declared-vs-observed, content-flags), change-watch (recent changes). Dishes: status, payment, packages, tools, declared-vs-observed, content-flags, tool-list, registry, history, agent-reports. Omit (or 'full') for the full record. 'stdio', 'radar', 'watch' and 'bulk-history' are not available yet and return 400 with their status."
+            "description": "Return only the part of the record that answers one question (see https://lowdown-proxy.vercel.app/menu.json). Sets: install-check (before installing: status, payment, packages, stdio, declared-vs-observed, content-flags), change-watch (recent changes). Dishes: status, payment, packages, stdio, tools, declared-vs-observed, content-flags, tool-list, registry, history, agent-reports. Omit (or 'full') for the full record. 'radar', 'watch' and 'bulk-history' are not available yet and return 400 with their status."
           }
         ],
         "responses": {
@@ -749,6 +750,81 @@
                     "packages_note": {
                       "type": "string",
                       "description": "How the npm and PyPI values are recorded and what they do not mean."
+                    },
+                    "sandbox": {
+                      "type": "array",
+                      "description": "stdio sandbox results for the declared npm or PyPI packages (published from 2026-12-08). One start in an isolated container with no network, no credentials and no environment variables; only initialize and tools/list. Present only when a declared package version has been run. Not a judgment of the package.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "registry": {
+                            "type": "string",
+                            "enum": [
+                              "npm",
+                              "pypi"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "tested_as": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "declared",
+                                "npm_latest",
+                                "pypi_latest"
+                              ]
+                            },
+                            "description": "declared = the version the Registry entry declares; npm_latest / pypi_latest = the registry's latest version"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "description": "How far it answered, e.g. ok, exited, init_timeout, install_no_matching_dist. Definitions: https://github.com/PetShopBros/lowdown-proxy/blob/main/sandbox/README.md"
+                          },
+                          "reached_level": {
+                            "type": "integer",
+                            "enum": [
+                              0,
+                              1,
+                              2
+                            ],
+                            "description": "0 = no initialize answer, 1 = initialize, 2 = tools/list"
+                          },
+                          "tool_count": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "install_scripts": {
+                            "type": "boolean",
+                            "description": "The package declares install scripts; they were not run"
+                          },
+                          "observed_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "runner_version": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "sandbox_note": {
+                      "type": "string",
+                      "description": "What the sandbox values mean and the conditions of the run"
+                    },
+                    "sandbox_terms": {
+                      "type": "string",
+                      "description": "Publication terms of the sandbox results"
                     },
                     "scanner": {
                       "type": "object",

@@ -26,6 +26,9 @@ export const SITE = "https://lowdown-proxy.vercel.app";
 const VERSION = "0.1.23";
 
 // 조회 메뉴 (api/reputation/[target].ts 의 SETS·DISHES 와 같아야 한다. 준비 중 메뉴는 넣지 않는다)
+// 예외(2026-12-08): 조회 API 의 'stdio' 단품은 여기 넣지 않는다. get_lowdown 의 입력 목록(도구 정의)을 바꾸면
+//   이미 게시된 디렉터리(ChatGPT·Claude)에서 도구 변경으로 잡힐 수 있어서. stdio 결과는 'install-check' 와 전체 조회에 들어 있다.
+//   도구 정의를 바꿀 때(버전 올림·재제출) 같이 넣는다.
 export const MENUS = [
   "install-check", "change-watch", "full",
   "status", "payment", "packages", "tools", "declared-vs-observed", "content-flags", "tool-list", "registry", "history", "agent-reports",
@@ -50,7 +53,7 @@ export const INSTRUCTIONS =
   "Lowdown records dated facts about public MCP servers: daily initialize/tools/list checks, MCP Registry declarations, " +
   "npm/PyPI package state and observed tool-definition changes. " +
   "When a user asks whether to install, add, connect or trust an MCP server, use get_lowdown with its name. " +
-  "Menus for get_lowdown: 'install-check' (status, payment terms, packages, declared vs observed, content flags), 'change-watch' (what changed recently), " +
+  "Menus for get_lowdown: 'install-check' (status, payment terms, packages, stdio sandbox start of declared packages, declared vs observed, content flags), 'change-watch' (what changed recently), " +
   `or one part: ${MENU_DISHES.join(", ")}; omit for everything. ` +
   "When no name is known yet, use find_servers to list servers by what they do (does, e.g. 'postgres') or by observed facts (for example servers that answered without credentials, sorted by tool count). " +
   "Full menu card: https://lowdown-proxy.vercel.app/menu.json. " +

@@ -9,8 +9,8 @@ It runs on a separate, disposable server. It does not run on GitHub Actions.
 - First full pass completed on 2026-11-09. Runner 0.3.0 has run since 2026-10-25; the first runs on 2026-10-23 and 2026-10-24 used 0.1.0 to 0.2.1.
 - Scope on 2026-11-09: 9,837 npm packages (18,101 package versions) and 1,763 PyPI packages (3,968 package versions) declared with `stdio` transport in the official MCP Registry. A package counts as two versions when its declared version and its latest release differ.
 - After the first full pass, each daily batch runs new package versions and retries only.
-- Results are not part of Lowdown's public dataset (CC BY 4.0). The lookup API and the MCP tools do not return them. They will be offered separately later.
-- To ask about access, [open an issue](https://github.com/PetShopBros/lowdown-proxy/issues).
+- Since 2026-12-08 the results are public: the lookup API (`?menu=stdio`, and inside `install-check` and the full record), the remote MCP `get_lowdown` (`install-check` and the full record) and the server pages. They are not yet in the daily dataset files.
+- Terms: results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance.
 
 This page is the specification: what is run, under which conditions, and what each result means.
 
@@ -156,13 +156,24 @@ Daily: `lowdown-observe.timer`, 12:17 KST, up to 200 targets (`SANDBOX_OBSERVE_L
 
 ## Publication
 
-Sandbox results are kept out of the public dataset (CC BY 4.0), the lookup API and the MCP tools. The method on this page is public; the results will be offered separately later, under their own terms. Nothing is deleted.
+Published on 2026-12-08: a summary of the latest run per `package@version` (`sandbox_summary`: registry, package, version, which version it was run as, `outcome`, `reached_level`, `tool_count`, `install_scripts`, runner version, date). Tool names, tool definitions, hashes, arguments, environment variable names and stderr are not in the summary and are not published.
 
-The code path that could add a `sandbox` block to `GET /api/reputation/{target}` (`sandbox_summary`, `SANDBOX_PUBLIC`) stays switched off. Do not run `grant select on sandbox_summary to anon, authenticated;` and do not set `SANDBOX_PUBLIC=1`.
+Where it appears:
 
-Before results are offered, all of these must hold:
+- `GET /api/reputation/{target}`: the `sandbox`, `sandbox_note` and `sandbox_terms` fields, for the npm and PyPI packages the target's Registry entry declares. Each package shows up to two rows: the declared version and the registry's latest version, when those were run. A declared package without a row has not been run yet.
+- `?menu=stdio`, and inside `?menu=install-check` and the full record.
+- The remote MCP server: `get_lowdown` with `install-check` or without a menu.
+- Server pages: a section and an "At a glance" line when there is a result, the `stdio` menu page, and `checks.stdio_sandbox` in the evidence snapshot.
 
-- the share of targets covered is stated next to every number (covered / declared stdio packages), so a result is never read as the whole Registry
-- `runner_error` is under 2% of runs in the last 2 weeks, and the same version run twice gives the same outcome in a spot check of 30 targets
-- the wording of every outcome has been read once as "fact under these conditions" (a server that needs a key reports `exited` or `init_error`; that is not a verdict)
-- the daily archive of `sandbox_runs` in `lowdown-private` exists for every closed day since the start
+Terms: results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance. Nothing published is withdrawn, and nothing is deleted.
+
+Switch: the API reads `sandbox_summary` only when the Vercel environment variable `SANDBOX_PUBLIC=1` is set and the view is readable (`grant select on sandbox_summary to anon, authenticated;`). Without both, no `sandbox` field appears at all (not an empty list), so "not published" is never shown as "no result".
+
+Checks made before publication (2026-12-08):
+
+- `runner_error`: 0 of 17,183 runs in the 14 days before.
+- Same version run more than once: 39 targets gave different outcomes, and every one is explained: 35 were first recorded as `install_version_not_found` by runner 0.2.1 from a stale npm cache (fixed in 0.2.2 with `--prefer-online`; the published row is the later run), and 4 changed when runner 0.2.0 began passing the declared `packageArguments`. No target changed outcome under the same conditions.
+- Coverage is stated next to totals: on 2026-12-08 the summary held 45,931 npm package versions (20,958 packages) and 14,682 PyPI package versions (6,011 packages), including versions that are no longer the declared or latest version.
+- The daily archive of `sandbox_runs` in `lowdown-private` (`scanner/private-archive-lib.ts`) runs with the daily backup.
+
+Not published: the behavior observation pass (`sandbox_observe_runs`, `sandbox_observe_events`). Its publication is decided separately, after its records are added to the private archive and checked against the raw traces.

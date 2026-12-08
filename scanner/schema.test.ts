@@ -81,9 +81,9 @@ describe('오류 공통 형식', () => {
     assert.equal(m1.body.error, 'invalid_menu');
     assert.equal(m1.body.retryable, false);
     assert.ok(m1.body.menu_card);
-    const m2 = rep.parseMenu('stdio');
+    const m2 = rep.parseMenu('radar');
     assert.equal(m2.body.error, 'menu_not_available');
-    assert.match(m2.body.message, /stdio menu is not available yet/);
+    assert.match(m2.body.message, /radar menu is not available yet/);
     assert.equal(m2.body.what && typeof m2.body.what, 'string');
     assert.equal(rep.parseMenu('nosuch').body.error, 'unknown_menu');
   });

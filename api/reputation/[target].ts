@@ -1808,10 +1808,8 @@ function evidenceFields(ev: Evidence | null, lookup: ScannerLookup | null): Reco
     out.packages = ev.packages;
     out.packages_note = packagesNote(ev.packages);
   }
-  if (ev?.sandbox && ev.sandbox.length > 0) {
-    out.sandbox = ev.sandbox;
-    out.sandbox_note = SANDBOX_NOTE;
-  }
+  const sb = sandboxFields(ev?.sandbox);
+  if (sb) Object.assign(out, sb);
   const scanner = scannerFields(lookup);
   if (scanner.scanner && ev?.scannerExtra && lookup?.summary) {
     const { note, ...rest } = scanner.scanner as Record<string, unknown>;
@@ -2160,55 +2158,123 @@ async function attachPackages(supabase: any, ev: Evidence, declared: DeclaredPac
   }
 }
 
-// ── stdio 샌드박스 (runner: sandbox/, 요약: sandbox_summary) ─────────────────
-// 기본 꺼짐: SANDBOX_PUBLIC=1 이고 DB 에서 sandbox_summary 읽기가 열려 있을 때만 응답에 붙는다(supabase/2026-10-26_sandbox_summary.sql).
-// 값은 허용 목록으로 걸러 낸다. 도구 이름·정의·표준오류·인자는 요약에 없다.
+// ── stdio 샌드박스 공개 블록 (runner: sandbox/, 요약: sandbox_summary) ─────────────────
+// 2026-12-08 이반 결정: 2027년 2월 유료화 목표로 지금 무료 공개. 공개한 기록은 CC BY 4.0 으로 계속 공개(회수하지 않음),
+//   이후 새 기록의 조건이 바뀔 수 있다는 점은 처음부터 SANDBOX_TERMS 로 응답에 싣는다(무료로 주다 끊지 않는 원칙, 11/24).
+// 스위치: SANDBOX_PUBLIC=1 이고 DB 에서 sandbox_summary 읽기가 열려 있을 때만 값을 읽는다(supabase/2026-10-26_sandbox_summary.sql).
+//   스위치가 꺼져 있으면 sandbox 블록을 아예 싣지 않는다(빈 배열도 없음) — "결과 없음"과 "공개 안 함"을 섞지 않기 위해.
+// 이 절의 함수는 값만 다룬다(DB·환경변수 없음) → scanner/sandbox-public.test.ts 가 그대로 시험한다. DB 읽기는 attachSandbox 하나뿐.
+// 공개 범위(1단계): 실행 결과 요약만. 도구 이름·정의·해시·표준오류·인자·환경변수 이름은 요약 뷰에도 없다.
+//   행동 관측(sandbox_observe_*)은 이 블록과 별개이며 공개하지 않는다(2단계, 검증 뒤 따로 정함).
 export const SANDBOX_OUTCOMES = new Set([
-  "ok", "install_not_found", "install_version_not_found", "install_failed", "install_timeout", "install_network",
+  "ok", "install_not_found", "install_version_not_found", "install_failed", "install_timeout", "install_network", "install_no_matching_dist",
   "no_bin", "bin_ambiguous", "exited", "init_timeout", "init_error", "init_invalid",
   "list_timeout", "list_error", "list_invalid", "exited_after_init", "output_limit", "runner_error",
 ]);
-const SANDBOX_NOTE =
-  "One start of the declared stdio package in an isolated container with no network, no credentials and no environment variables; only initialize and tools/list were sent, no tool was called. `outcome` and `reached_level` (0 = no initialize answer, 1 = initialize, 2 = tools/list) say how far it answered under those conditions. A server that needs configuration or network at startup records that, so this is not a judgment of the package. `install_scripts` true means the package declares install scripts, which were not run.";
+/** 샌드박스가 다루는 레지스트리와, 각 레지스트리에서 "어떤 버전으로 돌렸나"(sources) 허용 값 */
+export const SANDBOX_REGISTRIES: Readonly<Record<string, readonly string[]>> = {
+  npm: ["declared", "npm_latest"],
+  pypi: ["declared", "pypi_latest"],
+};
+/** 공개 시작일. SANDBOX_TERMS 문장과 llms.txt·sandbox/README.md 의 날짜가 같아야 한다. */
+export const SANDBOX_PUBLIC_SINCE = "2026-12-08";
+export const SANDBOX_NOTE =
+  "One start of the declared stdio package in an isolated container with no network, no credentials and no environment variables; only initialize and tools/list were sent, no tool was called. " +
+  "`outcome` and `reached_level` (0 = no initialize answer, 1 = initialize, 2 = tools/list) say how far it answered under those conditions. " +
+  "A server that needs configuration or network at startup records that, so this is not a judgment of the package. " +
+  "`install_scripts` true means the package declares install scripts, which were not run. " +
+  "Only packages declared with stdio transport in the MCP Registry are run, each version once; a declared package without a row has not been run yet. " +
+  "Method: https://github.com/PetShopBros/lowdown-proxy/blob/main/sandbox/README.md";
+export const SANDBOX_TERMS =
+  `Sandbox results published from ${SANDBOX_PUBLIC_SINCE} are released under CC BY 4.0 and stay published. ` +
+  "Results recorded after a later date may be offered under different terms; that date will be announced in advance.";
+/** 패키지당 싣는 최대 행 수(선언 버전·최신 버전이 다를 때 둘 다) */
+const SANDBOX_ROWS_PER_PACKAGE = 2;
+const SAFE_VERSION_OUT = /^[0-9A-Za-z.+!-]{1,80}$/;
 
-/** 선언 패키지 × sandbox_summary 행 → 응답 블록. 선언 버전과 같거나 npm 최신으로 돌린 행만, 패키지당 최근 2개. */
+/** 레지스트리별 이름 비교 키. pypi 는 PEP 503 정규화(선언 표기와 요약 표기가 달라도 같은 패키지). */
+export function sandboxKey(registry: string, ident: string): string {
+  return registry === "pypi" ? normalizePypiName(ident) : ident;
+}
+
+/** 선언 패키지 중 샌드박스 대상 레지스트리의 것 → 레지스트리별 { 비교 키 → 선언 버전들 } */
+export function sandboxDeclared(declared: DeclaredPackage[]): Map<string, Map<string, Set<string | null>>> {
+  const out = new Map<string, Map<string, Set<string | null>>>();
+  for (const d of declared) {
+    if (!SANDBOX_REGISTRIES[d.type] || !d.identifier) continue;
+    const byKey = out.get(d.type) ?? new Map<string, Set<string | null>>();
+    const key = sandboxKey(d.type, d.identifier);
+    byKey.set(key, (byKey.get(key) ?? new Set<string | null>()).add(d.version));
+    out.set(d.type, byKey);
+  }
+  return out;
+}
+
+/**
+ * 선언 패키지 × sandbox_summary 행 → 응답 블록.
+ * 선언 버전과 같거나 레지스트리 최신(npm_latest·pypi_latest)으로 돌린 행만, 패키지당 최근 SANDBOX_ROWS_PER_PACKAGE 개, 허용 값만.
+ * 행에 registry_type 이 없으면 npm 으로 본다(10/26 요약 뷰 첫 판과 같은 모양).
+ */
 export function shapeSandbox(declared: DeclaredPackage[], rows: ReadonlyArray<Record<string, any>>): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
-  const byIdent = new Map<string, DeclaredPackage[]>();
-  for (const d of declared) if (d.type === "npm" && d.identifier) byIdent.set(d.identifier, [...(byIdent.get(d.identifier) ?? []), d]);
-  for (const [ident, decls] of byIdent) {
-    const mine = rows
-      .filter((r) => r.ident === ident && typeof r.version === "string" && SAFE_VERSION_OUT.test(r.version) && SANDBOX_OUTCOMES.has(r.outcome) && [0, 1, 2].includes(r.reached_level))
-      .filter((r) => decls.some((d) => d.version === r.version) || (Array.isArray(r.sources) && r.sources.includes("npm_latest")))
-      .sort((a, b) => (String(a.observed_at) < String(b.observed_at) ? 1 : -1))
-      .slice(0, 2);
-    for (const r of mine) {
-      out.push({
-        registry: "npm",
-        name: ident,
-        version: r.version,
-        tested_as: (Array.isArray(r.sources) ? r.sources : []).filter((x: unknown) => x === "declared" || x === "npm_latest"),
-        outcome: r.outcome,
-        reached_level: r.reached_level,
-        tool_count: Number.isInteger(r.tool_count) ? r.tool_count : null,
-        install_scripts: r.install_scripts === true,
-        observed_at: r.observed_at,
-        runner_version: typeof r.runner_version === "string" && SAFE_VERSION_OUT.test(r.runner_version) ? r.runner_version : null,
-      });
+  const wanted = sandboxDeclared(declared);
+  for (const [registry, byKey] of wanted) {
+    const allowedSources = SANDBOX_REGISTRIES[registry]!;
+    const latestSource = allowedSources.find((s) => s !== "declared")!;
+    for (const [key, versions] of byKey) {
+      const mine = rows
+        .filter((r) => (r.registry_type ?? "npm") === registry && typeof r.ident === "string" && sandboxKey(registry, r.ident) === key)
+        .filter((r) => typeof r.version === "string" && SAFE_VERSION_OUT.test(r.version) && SANDBOX_OUTCOMES.has(r.outcome) && [0, 1, 2].includes(r.reached_level))
+        .filter((r) => versions.has(r.version) || (Array.isArray(r.sources) && r.sources.includes(latestSource)))
+        .sort((a, b) => (String(a.observed_at) < String(b.observed_at) ? 1 : -1))
+        .slice(0, SANDBOX_ROWS_PER_PACKAGE);
+      for (const r of mine) {
+        out.push({
+          registry,
+          name: r.ident,
+          version: r.version,
+          tested_as: (Array.isArray(r.sources) ? r.sources : []).filter((x: unknown) => typeof x === "string" && allowedSources.includes(x)),
+          outcome: r.outcome,
+          reached_level: r.reached_level,
+          tool_count: Number.isInteger(r.tool_count) ? r.tool_count : null,
+          install_scripts: r.install_scripts === true,
+          observed_at: r.observed_at,
+          runner_version: typeof r.runner_version === "string" && SAFE_VERSION_OUT.test(r.runner_version) ? r.runner_version : null,
+        });
+      }
     }
   }
   return out;
 }
-const SAFE_VERSION_OUT = /^[0-9A-Za-z.+-]{1,80}$/;
 
+/** 응답에 싣는 sandbox 필드 묶음(본문·메뉴 응답이 같은 모양을 쓰게 한 곳에서 만든다). 결과가 없으면 null. */
+export function sandboxFields(rows: ReadonlyArray<Record<string, unknown>> | undefined): Record<string, unknown> | null {
+  if (!rows || rows.length === 0) return null;
+  return { sandbox: rows, sandbox_note: SANDBOX_NOTE, sandbox_terms: SANDBOX_TERMS };
+}
+
+/** 스위치(SANDBOX_PUBLIC=1)가 켜져 있을 때만 요약 뷰를 읽어 ev.sandbox 를 채운다. 실패하면 블록 없이 계속. */
 async function attachSandbox(supabase: any, ev: Evidence, declared: DeclaredPackage[]): Promise<void> {
   if (process.env.SANDBOX_PUBLIC !== "1") return;
-  const idents = [...new Set(declared.filter((d) => d.type === "npm" && d.identifier).map((d) => d.identifier as string))];
-  if (idents.length === 0) return;
+  const wanted = sandboxDeclared(declared);
+  if (wanted.size === 0) return;
   try {
-    const r = await supabase.from("sandbox_summary").select("ident,version,sources,outcome,reached_level,tool_count,install_scripts,runner_version,observed_at").eq("registry_type", "npm").in("ident", idents).order("observed_at", { ascending: false }).limit(60);
-    if (r.error) return;
-    const shaped = shapeSandbox(declared, r.data ?? []);
+    const reads = [...wanted].map(([registry, byKey]) => {
+      // pypi: 요약 뷰의 ident 표기가 정규화 이름이 아닐 수 있어 선언 표기와 정규화 이름을 모두 묻고, 정확한 비교는 shapeSandbox 가 한다.
+      const names = new Set<string>(byKey.keys());
+      for (const d of declared) if (d.type === registry && d.identifier) names.add(d.identifier);
+      return supabase
+        .from("sandbox_summary")
+        .select("registry_type,ident,version,sources,outcome,reached_level,tool_count,install_scripts,runner_version,observed_at")
+        .eq("registry_type", registry)
+        .in("ident", [...names])
+        .order("observed_at", { ascending: false })
+        .limit(60);
+    });
+    const results = await Promise.all(reads);
+    const rows: Array<Record<string, any>> = [];
+    for (const r of results) if (!r.error && Array.isArray(r.data)) rows.push(...r.data);
+    const shaped = shapeSandbox(declared, rows);
     if (shaped.length > 0) ev.sandbox = shaped;
   } catch {
     // 샌드박스 요약 조회 실패 → 블록 없이 계속
@@ -2247,6 +2313,7 @@ export const DISHES: Record<string, MenuItem> = {
   status: { question: "Does this MCP server answer right now, and does it require authentication?", contains: "status, scanner.latest (latest probe: reach level, HTTP status, latency — one location, once a day)" },
   payment: { question: "Does it ask for payment when connecting, and on what stated terms (protocol, network, asset, amount, pay-to)?", contains: "payment.observed (HTTP 402 terms from the latest check; not a check that payment works; history_30d: when the terms changed in 30 days, summarized), payment.declared (payment support stated in its card or an ERC-8004 registration file)" },
   packages: { question: "Are the npm or PyPI packages it declares deprecated, yanked, archived, or gone (404)?", contains: "packages, packages_note" },
+  stdio: { question: "Does its declared npm or PyPI package start over stdio in an isolated sandbox and answer initialize and tools/list?", contains: "sandbox (per declared package version: outcome, reached_level, tool_count, install_scripts, date), sandbox_note, sandbox_terms" },
   tools: { question: "Did its tool definitions change, when, and with or without a server version change?", contains: "scanner.definition_changes" },
   "declared-vs-observed": { question: "Does what the MCP Registry and the server's own cards declare (version, hosts, endpoints, name) match what is observed?", contains: "scanner.declared_vs_observed (since: since when the current match or mismatch has held, 30 days)" },
   "content-flags": { question: "Did a tool definition change add a URL or invisible characters?", contains: "content_flags (from scanner.definition_changes events with new_flags)" },
@@ -2259,8 +2326,8 @@ export const DISHES: Record<string, MenuItem> = {
 export const SETS: Record<string, MenuItem & { includes: string[] }> = {
   "install-check": {
     question: "Should I install or connect this MCP server? Facts to decide before installing.",
-    contains: "status, payment, packages, declared-vs-observed, content-flags",
-    includes: ["status", "payment", "packages", "declared-vs-observed", "content-flags"],
+    contains: "status, payment, packages, stdio, declared-vs-observed, content-flags",
+    includes: ["status", "payment", "packages", "stdio", "declared-vs-observed", "content-flags"],
   },
   "change-watch": {
     question: "What changed recently on this server?",
@@ -2272,7 +2339,6 @@ export const SETS: Record<string, MenuItem & { includes: string[] }> = {
 
 /** 아직 열지 않은 메뉴: 이름만 예약. 무엇인지·언제인지 사실만. */
 export const PLANNED: Record<string, { what: string; status: string; spec?: string }> = {
-  stdio: { what: "Results of installing the declared npm or PyPI package in an isolated sandbox and running initialize and tools/list over stdio.", status: "first full pass completed on 2026-11-09; results are not in the public dataset (CC BY 4.0) or this API and will be offered separately later", spec: "https://github.com/PetShopBros/lowdown-proxy/blob/main/sandbox/README.md" },
   radar: { what: "Rule-based notable facts (for example a deprecated package, or tool definitions that changed without a server version change), with the rule and the evidence. No scores.", status: "recorded privately since 2026-10-26; results are not in the public dataset (CC BY 4.0) or this API and will be offered separately later", spec: "https://github.com/PetShopBros/lowdown-proxy/blob/main/scanner/RADAR.md" },
   watch: { what: "Notify when chosen servers change.", status: "planned paid set; not available" },
   "bulk-history": { what: "Many servers and history longer than 30 days in one request (the raw daily data stays free in the public dataset).", status: "planned paid set; not available" },
@@ -2343,10 +2409,10 @@ function addDish(out: Body, b: Body, dish: string): void {
     case "packages":
       out.packages = b.packages ?? [];
       if (b.packages_note) out.packages_note = b.packages_note;
-      if (b.sandbox) {
-        out.sandbox = b.sandbox;
-        if (b.sandbox_note) out.sandbox_note = b.sandbox_note;
-      }
+      break;
+    case "stdio":
+      // 샌드박스 결과는 packages 와 따로 둔다(출처·조건이 다름: 레지스트리 메타데이터 vs 격리 실행). 값이 없으면 싣지 않는다.
+      for (const k of ["sandbox", "sandbox_note", "sandbox_terms"]) if (b[k] !== undefined) out[k] = b[k];
       break;
     case "tools":
       mergeScanner(scannerPart(sc, ["definition_changes"]));
@@ -2390,9 +2456,9 @@ export function applyMenu(body: Body, menu: string | null): Body {
   const dishes = set ? set.includes : [menu];
   for (const d of dishes) addDish(out, body, d);
   if (set && menu === "install-check") {
-    const notYet = Object.entries(PLANNED).filter(([k]) => k === "stdio" || k === "radar").map(([k, v]) => ({ menu: k, status: v.status }));
-    if (!body.sandbox) out.not_yet_included = notYet;
-    else out.not_yet_included = notYet.filter((x) => x.menu !== "stdio");
+    // 아직 공개하지 않는 기록 종류만 알린다. stdio 는 2026-12-08 부터 공개(결과가 없는 서버는 stdio 블록이 없을 뿐).
+    const notYet = Object.entries(PLANNED).filter(([k]) => k === "radar").map(([k, v]) => ({ menu: k, status: v.status }));
+    if (notYet.length > 0) out.not_yet_included = notYet;
   }
   if (body.source !== undefined) out.source = body.source; // 출처는 항상 맨 끝
   return out;
@@ -2408,7 +2474,7 @@ export function menuCard(): Record<string, unknown> {
       "Lowdown records what MCP Registry servers declare and what is observed about them, daily, as dated facts (no scores). " +
       "Call the lookup with ?menu=<name> to get only the part that answers your question. Without menu you get everything. No authentication.",
     lookup: `${base}?menu={menu}`,
-    recommended: ["install-check", "status", "packages", "tools", "declared-vs-observed"],
+    recommended: ["install-check", "status", "packages", "stdio", "tools", "declared-vs-observed"],
     sets: Object.entries(SETS).map(([k, v]) => ({ ...item(k, v), includes: v.includes })),
     dishes: Object.entries(DISHES).map(([k, v]) => item(k, v)),
     find: {

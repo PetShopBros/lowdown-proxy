@@ -6,6 +6,7 @@
     "install-check",
     "status",
     "packages",
+    "stdio",
     "tools",
     "declared-vs-observed"
   ],
@@ -13,12 +14,13 @@
     {
       "menu": "install-check",
       "question": "Should I install or connect this MCP server? Facts to decide before installing.",
-      "contains": "status, payment, packages, declared-vs-observed, content-flags",
+      "contains": "status, payment, packages, stdio, declared-vs-observed, content-flags",
       "example": "https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?menu=install-check",
       "includes": [
         "status",
         "payment",
         "packages",
+        "stdio",
         "declared-vs-observed",
         "content-flags"
       ]
@@ -61,6 +63,12 @@
       "question": "Are the npm or PyPI packages it declares deprecated, yanked, archived, or gone (404)?",
       "contains": "packages, packages_note",
       "example": "https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?menu=packages"
+    },
+    {
+      "menu": "stdio",
+      "question": "Does its declared npm or PyPI package start over stdio in an isolated sandbox and answer initialize and tools/list?",
+      "contains": "sandbox (per declared package version: outcome, reached_level, tool_count, install_scripts, date), sandbox_note, sandbox_terms",
+      "example": "https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?menu=stdio"
     },
     {
       "menu": "tools",
@@ -135,12 +143,6 @@
     }
   ],
   "planned": [
-    {
-      "menu": "stdio",
-      "what": "Results of installing the declared npm or PyPI package in an isolated sandbox and running initialize and tools/list over stdio.",
-      "status": "first full pass completed on 2026-11-09; results are not in the public dataset (CC BY 4.0) or this API and will be offered separately later",
-      "spec": "https://github.com/PetShopBros/lowdown-proxy/blob/main/sandbox/README.md"
-    },
     {
       "menu": "radar",
       "what": "Rule-based notable facts (for example a deprecated package, or tool definitions that changed without a server version change), with the rule and the evidence. No scores.",

@@ -152,7 +152,6 @@ const FAILED_STATES = new Set(["no_response", "invalid_response"]);
 export const EVIDENCE_NOT_CHECKED = [
   { item: "tool_calls", note: "Lowdown never calls a tool." },
   { item: "payment_at_tool_call", note: "Payment asked only when a tool is called is not seen." },
-  { item: "stdio_sandbox", note: "Sandbox install-and-run results are not in this public record." },
   { item: "radar", note: "Rule-based notable facts are recorded privately and not included." },
 ];
 const EVIDENCE_BASIS =
@@ -191,6 +190,13 @@ export function evidenceSnapshot(name: string, j: Record<string, any>): Record<s
   const pkgs = Array.isArray(j.packages) ? j.packages.filter((p: unknown) => obj(p)) : [];
   const packages: Record<string, unknown> = pkgs.length > 0 ? { result: "checked", items: pkgs } : { result: "not_checked" };
 
+  // stdio 샌드박스 (2026-12-08 공개): 조회 응답의 sandbox 행을 그대로. 결과가 없으면 not_checked(대상 아님·아직 안 돌림 포함).
+  const sbRows = Array.isArray(j.sandbox) ? j.sandbox.filter((r: unknown) => obj(r)) : [];
+  const stdioSandbox: Record<string, unknown> =
+    sbRows.length > 0
+      ? { result: "checked", items: sbRows, ...(typeof j.sandbox_terms === "string" ? { terms: j.sandbox_terms } : {}) }
+      : { result: "not_checked" };
+
   const dvo = obj(sc?.declared_vs_observed);
   const declaredVsObserved: Record<string, unknown> = dvo ? { result: "checked", value: dvo } : { result: "not_checked" };
 
@@ -215,7 +221,7 @@ export function evidenceSnapshot(name: string, j: Record<string, any>): Record<s
       last_observed_at: st ? day(st.latest_check) : null,
       observation_basis: st?.observation_basis ?? (outOfSample ? "not_observed" : null),
     },
-    checks: { response, payment, packages, declared_vs_observed: declaredVsObserved, content_flags: contentFlags },
+    checks: { response, payment, packages, stdio_sandbox: stdioSandbox, declared_vs_observed: declaredVsObserved, content_flags: contentFlags },
     not_checked: EVIDENCE_NOT_CHECKED,
     retrieved_at: typeof j.source?.retrieved_at === "string" ? j.source.retrieved_at : null,
     basis: EVIDENCE_BASIS,
@@ -315,6 +321,10 @@ export function atAGlance(j: Record<string, any>): string {
   } else {
     rows.push(["Server and agent cards", "not recorded", null]);
   }
+
+  // stdio 샌드박스 (2026-12-08): 결과가 있을 때만 한 줄. 없으면 줄을 만들지 않는다(대상이 아닌 서버가 대부분).
+  const sb = sandboxGlanceRow(j);
+  if (sb) rows.push(sb);
 
   return (
     `<h2>At a glance</h2><div class="scroll"><table><thead><tr><th>Item</th><th>Recorded</th><th>Date</th></tr></thead><tbody>` +
@@ -529,6 +539,10 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
     parts.push(`<p>No tool list is recorded (for example, the server required authentication or did not answer tools/list).</p>`);
   }
 
+  // stdio 샌드박스 (2026-12-08): 선언 패키지의 격리 실행 결과가 있을 때만
+  const sandboxSection = secSandbox(j);
+  if (sandboxSection) parts.push(sandboxSection);
+
   // Registry
   if (reg) {
     parts.push(`<h2>MCP Registry declaration</h2><ul>`);
@@ -562,6 +576,87 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   return { html, noindex };
 }
 
+// ── stdio 샌드박스 결과 (2026-12-08 공개, 이반 승인) ─────────────────────────────
+// 조회 API 의 sandbox·sandbox_note·sandbox_terms 를 그대로 옮긴다. 판정·요약 라벨을 새로 만들지 않고, outcome 뜻만 문장으로 바꾼다.
+// 값의 출처·조건은 조회 API(api/reputation/[target].ts "stdio 샌드박스 공개 블록")가 정한다. 이 절은 그리기만 한다.
+// 조회 API 와 import 하지 않는 규칙(api/find.ts 머리말) → outcome 목록은 sandbox/README.md 표를 따라 여기 따로 둔다.
+// 값이 없으면 서버 기록 페이지에는 아무것도 그리지 않는다("결과 없음"과 "공개 안 함"을 섞지 않음). stdio 메뉴 페이지만 없음을 적는다.
+export const SANDBOX_OUTCOME_TEXT: Record<string, string> = {
+  ok: "answered initialize and tools/list",
+  install_not_found: "package not found in the registry",
+  install_version_not_found: "this version not found in the registry",
+  install_failed: "install failed",
+  install_timeout: "install took longer than 180 seconds",
+  install_network: "registry or network error during install",
+  install_no_matching_dist: "no installable wheel for this environment (Linux, Python 3.12)",
+  no_bin: "the package declares no executable",
+  bin_ambiguous: "several executables, none named like the package",
+  exited: "process ended before answering initialize",
+  init_timeout: "no initialize answer within 30 seconds",
+  init_error: "initialize returned an error",
+  init_invalid: "initialize answer was not a result object",
+  exited_after_init: "process ended after initialize, before tools/list",
+  list_timeout: "no tools/list answer within 15 seconds",
+  list_error: "tools/list returned an error",
+  list_invalid: "tools/list answer had no tools array",
+  output_limit: "output over 4 MB",
+  runner_error: "Lowdown's own runner failed (not about the package)",
+};
+const SANDBOX_REGISTRY_RE = /^(npm|pypi)$/;
+const SANDBOX_TESTED_TEXT: Record<string, string> = { declared: "declared version", npm_latest: "npm latest", pypi_latest: "PyPI latest" };
+
+/** 조회 응답의 sandbox 행 중 그릴 수 있는 것만(레지스트리·이름·버전·outcome 이 알려진 모양). 최대 10개. */
+export function sandboxRows(j: Record<string, any>): Array<Record<string, any>> {
+  const rows: any[] = Array.isArray(j.sandbox) ? j.sandbox : [];
+  return rows
+    .filter((r) => r && typeof r === "object" && SANDBOX_REGISTRY_RE.test(String(r.registry)) && typeof r.name === "string" && PKG_RE.test(r.name) && typeof r.version === "string" && typeof r.outcome === "string" && Object.prototype.hasOwnProperty.call(SANDBOX_OUTCOME_TEXT, r.outcome))
+    .slice(0, 10);
+}
+
+/** 한 행 → "answered initialize and tools/list (4 tools)" 같은 문장. 설치 스크립트가 있으면 덧붙인다. */
+export function sandboxResultText(r: Record<string, any>): string {
+  const base = SANDBOX_OUTCOME_TEXT[r.outcome] ?? "recorded";
+  const tools = r.outcome === "ok" && Number.isInteger(r.tool_count) ? ` (${r.tool_count} tool${r.tool_count === 1 ? "" : "s"})` : "";
+  const scripts = r.install_scripts === true ? "; declares install scripts, which were not run" : "";
+  return `${base}${tools}${scripts}`;
+}
+
+/** 패키지 한 줄 표기: "npm: pkg 1.2.3" */
+const sandboxLabel = (r: Record<string, any>) => `${r.registry}: ${r.name} ${r.version}`;
+
+/** At a glance 표의 한 줄(값이 없으면 null). 패키지 버전이 여럿이면 두 개까지. */
+export function sandboxGlanceRow(j: Record<string, any>): [string, string, string | null] | null {
+  const rows = sandboxRows(j);
+  if (!rows.length) return null;
+  const shown = rows.slice(0, 2).map((r) => `${sandboxLabel(r)}: ${sandboxResultText(r)}`);
+  return ["Declared package started in a sandbox (stdio)", shown.join("; ") + (rows.length > 2 ? `; ${rows.length - 2} more below` : ""), day(rows[0]!.observed_at)];
+}
+
+/**
+ * 샌드박스 결과 절. 값이 없으면 emptyText 가 있을 때만 그 문장을, 없으면 빈 문자열.
+ * 서버 기록 페이지: emptyText 없이 부른다. stdio 메뉴 페이지: 없음을 적는다.
+ */
+export function secSandbox(j: Record<string, any>, emptyText: string | null = null): string {
+  const h = `<h2>Does its declared package start? (stdio sandbox)</h2>`;
+  const rows = sandboxRows(j);
+  if (!rows.length) return emptyText ? `${h}<p>${esc(emptyText)}</p>` : "";
+  return (
+    h +
+    `<div class="scroll"><table><thead><tr><th>Package</th><th>Version</th><th>Run as</th><th>Result</th><th>Date</th></tr></thead><tbody>` +
+    rows
+      .map((r) => {
+        const asText = (Array.isArray(r.tested_as) ? r.tested_as : []).map((t: unknown) => SANDBOX_TESTED_TEXT[String(t)]).filter(Boolean).join(", ");
+        return `<tr><td>${esc(r.registry)}: <code>${esc(r.name)}</code></td><td>${esc(r.version)}</td><td>${esc(asText)}</td><td>${esc(sandboxResultText(r))}</td><td>${esc(day(r.observed_at) ?? "")}</td></tr>`;
+      })
+      .join("") +
+    `</tbody></table></div>` +
+    (typeof j.sandbox_note === "string" ? `<p class="muted">${esc(j.sandbox_note)}</p>` : "") +
+    (typeof j.sandbox_terms === "string" ? `<p class="muted">${esc(j.sandbox_terms)}</p>` : "")
+  );
+}
+const SANDBOX_EMPTY = "No sandbox result is recorded for this server's declared packages. Only npm and PyPI packages declared with stdio transport in the MCP Registry are run, each version once. This says nothing about the package.";
+const secSandboxMenu = (j: Record<string, any>) => secSandbox(j, SANDBOX_EMPTY);
+
 // ── 메뉴 페이지 (2026-12-03, 이반 승인 A) ─────────────────────────────────────
 // /servers/{ns}/{name}?menu=<id> : 조회 API 의 ?menu= 응답(같은 데이터 계약)을 HTML 로. 새 판정·점수 없음.
 // noindex, canonical 은 그 서버의 기록 페이지(같은 서버의 일부를 보여 주는 페이지이므로).
@@ -572,6 +667,7 @@ export const MENU_PAGES: ReadonlyArray<{ id: string; label: string; title: strin
   { id: "tool-list", label: "Tool list", title: "Tools it lists" },
   { id: "payment", label: "Payment", title: "Payment asked when connecting" },
   { id: "packages", label: "Packages", title: "Declared npm and PyPI packages" },
+  { id: "stdio", label: "stdio start", title: "Declared package started in a sandbox (stdio)" },
   { id: "declared-vs-observed", label: "Declared vs observed", title: "What is declared vs what is observed" },
   { id: "history", label: "Last 30 days", title: "Each of the last 30 days" },
 ];
@@ -740,11 +836,13 @@ function secHistory(j: Record<string, any>): string {
 }
 
 const MENU_SECTIONS: Record<string, Array<(j: Record<string, any>) => string>> = {
-  "install-check": [secStatus, secPayment, secPackages, secDeclared, secContentFlags],
+  // install-check 는 조회 API 세트와 같은 순서(status, payment, packages, stdio, ...). stdio 결과가 없으면 secSandbox 는 빈 문자열.
+  "install-check": [secStatus, secPayment, secPackages, (j) => secSandbox(j), secDeclared, secContentFlags],
   "change-watch": [secToolChanges, secContentFlags, secDeclared, secRegistryChanges],
   "tool-list": [secToolList],
   payment: [secPayment],
   packages: [secPackages],
+  stdio: [secSandboxMenu],
   "declared-vs-observed": [secDeclared],
   history: [secHistory],
 };

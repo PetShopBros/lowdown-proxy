@@ -72,6 +72,13 @@ const REGISTRY_ROWS: Row[] = [
   { name: 'io.github.pytest/py-arch', version: '1', status: 'active', remotes_key: '', packages_key: 'pypi arch-py 1 stdio', desc_hash: 'd', hosts: [], first_seen_at: 'x', baseline: true, removed_at: null, updated_at: 'x' },
   { name: 'io.github.pytest/py-npm-same-name', version: '1', status: 'active', remotes_key: '', packages_key: 'npm shared-py 1 stdio', desc_hash: 'd', hosts: [], first_seen_at: 'x', baseline: true, removed_at: null, updated_at: 'x' },
 ];
+// stdio 샌드박스 요약 뷰(sandbox_summary) 흉내 — dep-one 은 npm maplith-bridge 1.0.0-rc.1 + pypi some-py 1.0 를 선언한다
+const SANDBOX_ROWS: Row[] = [
+  { registry_type: 'npm', ident: 'maplith-bridge', version: '1.0.0-rc.1', sources: ['declared'], outcome: 'ok', reached_level: 2, tool_count: 4, install_scripts: false, runner_version: '0.3.0', observed_at: '2026-11-20T00:00:00Z' },
+  { registry_type: 'pypi', ident: 'some-py', version: '1.0', sources: ['declared', 'pypi_latest'], outcome: 'install_no_matching_dist', reached_level: 0, tool_count: null, install_scripts: false, runner_version: '0.3.0', observed_at: '2026-11-21T00:00:00Z' },
+  { registry_type: 'npm', ident: 'unrelated', version: '1.0.0', sources: ['declared'], outcome: 'ok', reached_level: 2, tool_count: 1, install_scripts: false, runner_version: '0.3.0', observed_at: '2026-11-21T00:00:00Z' },
+];
+
 const PYPI_STATE_ROWS: Row[] = [
   { ident: 'my-py-pkg', status: 'found', latest: '1.1.0', latest_yanked: false, uploaded: '2026-10-22T09:00:00.000Z', project_status: 'active', baseline: true, first_checked_at: '2026-10-22T05:00:00.000Z', checked_at: '2026-10-23T23:30:00.000Z' },
   { ident: 'yank-pkg', status: 'found', latest: '2.0', latest_yanked: true, uploaded: '2026-10-20T09:00:00.000Z', project_status: 'active', baseline: true, first_checked_at: '2026-10-22T05:00:00.000Z', checked_at: '2026-10-23T23:30:00.000Z' },
@@ -241,6 +248,7 @@ before(async () => {
         pypi_package_changes: PYPI_CHANGE_ROWS,
         target_status_summary: statusRows,
         payment_declarations: PAYMENT_DECL_ROWS,
+        sandbox_summary: SANDBOX_ROWS,
       };
       const source = tables[table] ?? [];
       const rows = query(source, url.searchParams);
@@ -1015,7 +1023,7 @@ describe('메뉴 (?menu=)', () => {
     assert.ok('packages' in r.body);
     assert.ok(r.body.scanner.declared_vs_observed);
     assert.deepEqual(r.body.content_flags.checked, false);
-    assert.deepEqual(r.body.not_yet_included.map((x: any) => x.menu), ['stdio', 'radar']);
+    assert.deepEqual(r.body.not_yet_included.map((x: any) => x.menu), ['radar']); // stdio 는 2026-12-08 부터 공개
     const keys = Object.keys(r.body);
     assert.equal(keys[keys.length - 1], 'source');
   });
@@ -1029,11 +1037,11 @@ describe('메뉴 (?menu=)', () => {
 
   test('준비 중·모르는·형식 아닌 메뉴는 400 + 메뉴 목록, DB 를 읽지 않는다', async () => {
     lookupsInserted = [];
-    const p = await call('mcp:io.github.acme/solo', { menu: 'stdio' });
+    const p = await call('mcp:io.github.acme/solo', { menu: 'radar' });
     assert.equal(p.status, 400);
     assert.equal(p.body.error, 'menu_not_available');
     assert.match(p.body.status, /not in the public dataset/);
-    assert.match(p.body.spec, /sandbox\/README\.md$/);
+    assert.match(p.body.spec, /scanner\/RADAR\.md$/);
     const w = await call('mcp:io.github.acme/solo', { menu: 'watch' });
     assert.match(w.body.status, /paid/);
     const u = await call('mcp:io.github.acme/solo', { menu: 'nope' });
@@ -1198,5 +1206,59 @@ describe('결제 사실 (payment, 2026-11-13)', () => {
     assert.equal(failed.status, 200);
     assert.equal(failed.body.payment.declared, undefined);
     assert.ok(failed.body.payment.observed);
+  });
+});
+
+// stdio 샌드박스 공개 (2026-12-08): 스위치(SANDBOX_PUBLIC)·레지스트리별 조회·메뉴 분리·실패 시 계속
+describe('stdio 샌드박스 블록 (조회 API)', () => {
+  const withSwitch = async <T>(on: boolean, fn: () => Promise<T>): Promise<T> => {
+    const prev = process.env.SANDBOX_PUBLIC;
+    if (on) process.env.SANDBOX_PUBLIC = '1';
+    else delete process.env.SANDBOX_PUBLIC;
+    try {
+      return await fn();
+    } finally {
+      if (prev === undefined) delete process.env.SANDBOX_PUBLIC;
+      else process.env.SANDBOX_PUBLIC = prev;
+    }
+  };
+
+  test('스위치가 꺼져 있으면 sandbox_summary 를 읽지 않고 블록도 없다', async () => {
+    const r = await withSwitch(false, () => call('mcp:io.github.pkgtest/dep-one', { nc: '1' }));
+    assert.equal(r.status, 200);
+    assert.equal('sandbox' in r.body, false);
+    assert.equal(requests.some((q) => q.includes('/sandbox_summary')), false);
+  });
+
+  test('스위치가 켜져 있으면 npm·PyPI 선언 패키지의 결과를 싣고, 다른 패키지 행은 싣지 않는다', async () => {
+    const r = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { nc: '1' }));
+    assert.equal(r.status, 200);
+    const got = (r.body.sandbox as any[]).map((x) => [x.registry, x.name, x.version, x.outcome]).sort();
+    assert.deepEqual(got, [['npm', 'maplith-bridge', '1.0.0-rc.1', 'ok'], ['pypi', 'some-py', '1.0', 'install_no_matching_dist']]);
+    assert.match(r.body.sandbox_note, /isolated container/);
+    assert.match(r.body.sandbox_terms, /CC BY 4\.0/);
+    assert.ok(r.body.evidence_levels.present.includes('sandbox_protocol_check'));
+    assert.ok(requests.some((q) => q.includes('/sandbox_summary') && q.includes('registry_type=eq.pypi')));
+  });
+
+  test('menu=stdio 는 sandbox 필드만, menu=packages 는 sandbox 를 싣지 않는다, install-check 는 싣는다', async () => {
+    const s = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { menu: 'stdio', nc: '1' }));
+    assert.equal(s.status, 200);
+    assert.equal(s.body.menu, 'stdio');
+    assert.equal(s.body.sandbox.length, 2);
+    assert.equal('packages' in s.body, false);
+    const p = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { menu: 'packages', nc: '1' }));
+    assert.equal('sandbox' in p.body, false);
+    const ic = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { menu: 'install-check', nc: '1' }));
+    assert.equal(ic.body.sandbox.length, 2);
+    assert.deepEqual(ic.body.not_yet_included.map((x: any) => x.menu), ['radar']);
+  });
+
+  test('sandbox_summary 읽기가 실패해도 나머지 기록은 200 으로 나가고 sandbox 블록만 빠진다', async () => {
+    failTables = new Set(['sandbox_summary']);
+    const r = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { nc: '1' }));
+    assert.equal(r.status, 200);
+    assert.equal('sandbox' in r.body, false);
+    assert.ok(Array.isArray(r.body.packages));
   });
 });
