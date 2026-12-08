@@ -661,7 +661,11 @@ export function renderMonthly(d: MonthlyData): string {
   const s = d.status;
   const tc = BASES.reduce((a, b) => ({ eligible: a.eligible + d.tool_changes[b].eligible, changed: a.changed + d.tool_changes[b].changed }), { eligible: 0, changed: 0 });
   const c = d.counts;
-  const radar = (c.notable.R1_first_change_after_stable ?? 0) + (c.notable.R2_changed_same_server_version ?? 0) + (c.notable.R3_tool_removed ?? 0);
+  // R1·R2 는 서로 겹치지 않는다(버전 바뀜·모름 / 그대로). R3(도구 삭제)는 다른 조건으로 따로 남아 R1·R2 와 겹칠 수 있어 분모에 넣지 않는다.
+  //   2026-11 보고서는 R1+R2+R3 로 나눠 68% 로 적었다(정정: 1,243 / 1,688 = 73.6%, 2026-12-09).
+  const radarSameVersion = c.notable.R2_changed_same_server_version ?? 0;
+  const radar = (c.notable.R1_first_change_after_stable ?? 0) + radarSameVersion;
+  const radarRemoved = c.notable.R3_tool_removed ?? 0;
   const radarPackages = NOTABLE_RULES.filter((r) => r.startsWith('P')).reduce((a, r) => a + (c.notable[r] ?? 0), 0);
   const out: string[] = [
     `# Lowdown Ecosystem Observation Report — ${d.month}`,
@@ -795,7 +799,8 @@ export function renderMonthly(d: MonthlyData): string {
     '',
     TODO,
     '',
-    `- Tool-definition changes confirmed by the radar rules (R1–R3): ${n(radar)}, of which ${n(c.notable.R2_changed_same_server_version ?? 0)} without a server version change.`,
+    `- Tool-definition changes confirmed by the radar rules (R1–R2): ${n(radar)}, of which ${n(radarSameVersion)} (${pct(radarSameVersion, radar)}) without a server version change. This share is a floor: changes where the version could not be read are not counted as unchanged.`,
+    `- Tool removals confirmed by the radar rules (R3, can overlap with the line above): ${n(radarRemoved)}.`,
     `- Declared-package facts recorded by the radar rules (P1–P7): ${n(radarPackages)}.`,
     `- stdio sandbox: ${n(c.sandbox.versions)} package versions run; ${pct(c.sandbox.ok, c.sandbox.versions)} answered \`tools/list\` on their last run.`,
     '',

@@ -201,7 +201,8 @@ describe('buildMonthly / renderMonthly', () => {
   test('핵심 숫자와 6절은 합계만', () => {
     assert.match(md, /Remote MCP servers observed: 5 \(4 probed, 1 not called\)/);
     assert.match(md, /Returned 401 or 403: 1 \(25\.0% of probed\)/);
-    assert.match(md, /radar rules \(R1–R3\): 11, of which 6 without a server version change/);
+    assert.match(md, /radar rules \(R1–R2\): 10, of which 6 \(60\.0%\) without a server version change/); // R3 는 분모에서 뺀다(2026-12-09 정정)
+    assert.match(md, /Tool removals confirmed by the radar rules \(R3, can overlap with the line above\): 1\./);
     assert.match(md, /200 package versions run; 40\.0% answered/);
     assert.doesNotMatch(md, /P1_npm_deprecated/);
     assert.match(md, /radar rules \(P1–P7\): 9\./); // 2026-11-30 P 합계(P3 포함)
