@@ -5,12 +5,15 @@
 
 # Menu pages (?menu=) are noindex slices of a server page, made for agents answering a user's question.
 # Search crawlers: please read the server page itself.
+# ?ref=badge marks a visit from a README badge link. Crawlers: the same page without it is the one to read.
 User-agent: OAI-SearchBot
 Allow: /
 Disallow: /*?menu=
+Disallow: /*?ref=badge
 
 User-agent: GPTBot
 Allow: /
+Disallow: /*?ref=badge
 
 User-agent: ChatGPT-User
 Allow: /
@@ -24,6 +27,7 @@ Allow: /
 User-agent: *
 Allow: /
 Disallow: /*?menu=
+Disallow: /*?ref=badge
 Crawl-delay: 2
 
 # Server pages (human-readable, one per observed MCP Registry server): /servers
