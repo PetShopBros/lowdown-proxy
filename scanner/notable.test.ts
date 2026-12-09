@@ -151,13 +151,15 @@ describe('쓰기', () => {
     const calls: Array<{ url: string; prefer: string | null; body: unknown[] }> = [];
     const fetchImpl = (async (url: string, init: RequestInit) => {
       calls.push({ url, prefer: new Headers(init.headers).get('Prefer'), body: JSON.parse(String(init.body)) });
-      return new Response(null, { status: 201 });
+      // 두 행을 보냈지만 하나는 이미 있어 DB 가 한 행만 돌려준다
+      return new Response(JSON.stringify([{ id: 1 }]), { status: 201 });
     }) as unknown as typeof fetch;
-    const { rows } = buildNotable(base({ npmChanges: [ch('a-pkg', 'deprecated', '1')] }));
+    const { rows } = buildNotable(base({ npmChanges: [ch('a-pkg', 'deprecated', '1'), ch('b-pkg', 'deprecated', '1')] }));
+    assert.equal(rows.length, 2);
     const n = await insertNotable({ url: 'https://db.example', key: 'sb_secret' }, rows, { fetchImpl });
-    assert.equal(n, 1);
-    assert.equal(calls[0]!.url, 'https://db.example/rest/v1/scanner_notable?on_conflict=day,rule_id,subject_kind,subject');
-    assert.equal(calls[0]!.prefer, 'resolution=ignore-duplicates,return=minimal');
+    assert.equal(n, 1); // 실제로 새로 들어간 행만 센다
+    assert.equal(calls[0]!.url, 'https://db.example/rest/v1/scanner_notable?on_conflict=day,rule_id,subject_kind,subject&select=id');
+    assert.equal(calls[0]!.prefer, 'resolution=ignore-duplicates,return=representation');
   });
 });
 

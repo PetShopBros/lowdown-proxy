@@ -213,7 +213,14 @@ export async function postBatches(
         res = null;
       }
       if (res && res.status >= 200 && res.status < 300) {
-        written += Math.min(size, rows.length - i);
+        // return=representation 이면 실제로 들어간 행만 돌아온다(ignore-duplicates 로 건너뛴 행은 빠진다) → 그 수를 센다
+        if (prefer.includes('return=representation')) {
+          const back = (await res.json().catch(() => null)) as unknown;
+          if (!Array.isArray(back)) throw new Error(`${path} write failed: unexpected response`);
+          written += back.length;
+        } else {
+          written += Math.min(size, rows.length - i);
+        }
         break;
       }
       const retryable = !res || res.status >= 500 || res.status === 429 || res.status === 408;

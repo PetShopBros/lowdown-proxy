@@ -288,5 +288,6 @@ export async function fetchNotableInput(cfg: SupabaseConfig, day: string, deps: 
 }
 
 export function insertNotable(cfg: SupabaseConfig, rows: readonly NotableRow[], deps: DiffIoDeps = {}): Promise<number> {
-  return postBatches(cfg, 'scanner_notable?on_conflict=day,rule_id,subject_kind,subject', rows, 'resolution=ignore-duplicates,return=minimal', deps);
+  // 반환값 = 실제로 새로 들어간 행 수(이미 있던 행 제외). 2026-12-10 전에는 보낸 행 수였다(backfill 로그 191 ≠ 실제 6).
+  return postBatches(cfg, 'scanner_notable?on_conflict=day,rule_id,subject_kind,subject&select=id', rows, 'resolution=ignore-duplicates,return=representation', deps);
 }
