@@ -10,6 +10,12 @@ import { isPypiName, normalizePypiName, PROJECT_STATUSES } from './pypi-lib.ts';
 import { postBatches, type DiffIoDeps } from './registry-diff.ts';
 
 export const NOTABLE_RULE_VERSION = 1;
+/**
+ * P7 rule_version 2 (2026-12-10): "그날 선언돼 있던 항목"으로 본다. 1 은 규칙이 도는 시점에 아직 선언돼 있어야 했는데,
+ * Registry 가 없는 패키지를 선언한 항목을 빨리 지워 10/26~12/8 재료 8건이 전부 빠졌다(RADAR.md).
+ * 판정(그날 첫 확인이 404)은 그대로, 선언 범위만 "그날 0시(UTC) 이후 지워진 항목 포함"으로 넓힌다. 이전 행은 고치지 않는다.
+ */
+export const P7_RULE_VERSION = 2;
 
 export const RULE_IDS = [
   'P1_npm_deprecated',
@@ -129,7 +135,7 @@ export function buildNotable(input: NotableInput): { rows: NotableRow[]; skipped
     rows.push({
       day: input.day,
       rule_id,
-      rule_version: NOTABLE_RULE_VERSION,
+      rule_version: rule_id === 'P7_declared_missing_package' ? P7_RULE_VERSION : NOTABLE_RULE_VERSION,
       subject_kind: kind,
       subject: ident,
       group_key: groupKeyOf(kind, ident, registry_names),
@@ -275,7 +281,8 @@ export async function fetchNotableInput(cfg: SupabaseConfig, day: string, deps: 
     getSmall<NewStateIn>(cfg, 'pypi_package_state', [['select', stateCols], ['status', 'eq.not_found'], ...dayRange], deps),
     initialDay(cfg, 'npm_package_state', deps),
     initialDay(cfg, 'pypi_package_state', deps),
-    getKeyset<DeclarationIn & Record<string, unknown>>(cfg, 'registry_state', 'name,packages_key', 'name', [['removed_at', 'is.null'], ['packages_key', 'neq.']], deps),
+    // 그날 선언돼 있던 항목: 지금 선언 중이거나 그날 0시(UTC) 이후에 지워진 것 (P7 v2, 2026-12-10). 다른 규칙의 registry_names 도 같은 범위.
+    getKeyset<DeclarationIn & Record<string, unknown>>(cfg, 'registry_state', 'name,packages_key', 'name', [['or', `(removed_at.is.null,removed_at.gte.${day}T00:00:00Z)`], ['packages_key', 'neq.']], deps),
   ]);
   return { day, npmChanges, pypiChanges, npmFirstChecked, pypiFirstChecked, npmInitialDay, pypiInitialDay, declarations };
 }

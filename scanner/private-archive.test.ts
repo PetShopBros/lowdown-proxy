@@ -115,13 +115,15 @@ describe('원문 비공개 보관', () => {
   });
 
   test('DB 가 유일한 사본이던 기록: 모든 열(select=*), 키 이름순, 같은 행은 같은 바이트', async () => {
-    for (const d of ['lookups', 'interactions', 'reviews', 'sandbox_runs'] as const) {
+    for (const d of ['lookups', 'interactions', 'reviews', 'sandbox_runs', 'notable'] as const) {
       assert.equal(SPECS[d].columns, null);
       assert.match(SPECS[d].from, /^\d{4}-\d{2}-\d{2}$/);
     }
     assert.equal(SPECS.lookups.table, 'reputation_lookups');
     assert.equal(SPECS.sandbox_runs.timeColumn, 'observed_at');
     assert.equal(SPECS.sandbox_runs.settleDays, 1);
+    assert.equal(SPECS.notable.table, 'scanner_notable'); // 2026-12-10 레이다 공개 — 유료 전환 원본
+    assert.equal(SPECS.notable.timeColumn, 'created_at');
     const a = toJsonl(null, [{ target: 't', id: 'x', user_agent: null, bot_kind: 'crawler' }]);
     const b = toJsonl(null, [{ bot_kind: 'crawler', user_agent: null, id: 'x', target: 't' }]);
     assert.equal(a, b);

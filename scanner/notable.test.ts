@@ -96,6 +96,7 @@ describe('레이다 1단계 — 패키지 규칙', () => {
     const { rows } = buildNotable(base({ declarations: decls, npmFirstChecked, pypiFirstChecked }));
     assert.deepEqual(rows.map((r) => `${r.rule_id} ${r.subject_kind}:${r.subject}`), ['P7_declared_missing_package npm:new-missing', 'P7_declared_missing_package pypi:py-missing']);
     assert.deepEqual(rows[0]!.evidence, { package: 'new-missing', registry_type: 'npm', first_checked_at: `${DAY}T19:37:09Z`, registry_names: ['io.github.n/new'] });
+    assert.ok(rows.every((r) => r.rule_version === 2)); // P7 v2 (2026-12-10)
 
     // 첫 전수 확인일에는 기준선 전체가 404 일 수 있으므로 P7 을 만들지 않는다
     const initial = buildNotable(base({ day: '2026-10-22', npmInitialDay: '2026-10-22', declarations: decls, npmFirstChecked: [{ ...npmFirstChecked[0]!, first_checked_at: '2026-10-22T19:37:00Z' }] }));
@@ -157,5 +158,22 @@ describe('쓰기', () => {
     assert.equal(n, 1);
     assert.equal(calls[0]!.url, 'https://db.example/rest/v1/scanner_notable?on_conflict=day,rule_id,subject_kind,subject');
     assert.equal(calls[0]!.prefer, 'resolution=ignore-duplicates,return=minimal');
+  });
+});
+
+describe('P7 v2: 그날 선언돼 있던 항목 (2026-12-10)', () => {
+  test('registry_state 읽기는 지금 선언 중 + 그날 0시 이후 지워진 항목', async () => {
+    const { fetchNotableInput } = await import('./notable-lib.ts');
+    const urls: string[] = [];
+    const fetchImpl = (async (u: string, init?: RequestInit) => {
+      urls.push(String(u));
+      const method = init?.method ?? 'GET';
+      if (method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': '*/0' } });
+      return new Response('[]', { status: 200 });
+    }) as unknown as typeof fetch;
+    await fetchNotableInput({ url: 'https://db.example', key: 'k' }, '2026-11-13', { fetchImpl });
+    const reg = urls.map((x) => new URL(x)).find((x) => x.pathname === '/rest/v1/registry_state')!;
+    assert.equal(reg.searchParams.get('or'), '(removed_at.is.null,removed_at.gte.2026-11-13T00:00:00Z)');
+    assert.equal(reg.searchParams.get('removed_at'), null);
   });
 });

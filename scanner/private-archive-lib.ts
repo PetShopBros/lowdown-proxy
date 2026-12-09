@@ -2,6 +2,8 @@
 //   대상: scanner_tool_defs(원문) / scanner_tool_set_versions / scanner_tool_flags. 모두 추가만 되고 고치지 않는 테이블.
 //   2026-10-26 추가: DB 가 유일한 사본이던 기록 — reputation_lookups(조회 기록, User-Agent 포함) / interactions / reviews / sandbox_runs.
 //     이 넷은 열 목록을 고정하지 않고 모든 열(select=*)을 키 이름순으로 쓴다 → 나중에 열이 늘어도 빠지지 않는다.
+//   2026-12-10 추가: scanner_notable(레이다 기록) — 공개 데이터셋 radar/ 와 별도로 모든 열(id·published·created_at 포함)을 보관.
+//     레이다 공개 마감일(RADAR_PUBLIC_UNTIL)을 넣은 뒤에는 이 보관이 유료 제공 원본이 된다. 하루는 created_at(쓴 시각) 기준.
 //   규칙(공개 보관 archive 와 같음): 한 번 쓴 파일은 다시 쓰지 않는다. DB 행 수와 다르면 쓰지 않는다.
 //   추가: 정의는 쓰기 전에 행마다 sha256(body) = def_hash 를 다시 확인한다.
 //   주의: lowdown-proxy 는 공개 레포라 Actions 로그도 공개된다. 로그·오류 문구에는 개수·해시만, 원문은 절대 넣지 않는다.
@@ -9,8 +11,8 @@
 import { createHash } from 'node:crypto';
 import { supabaseHeaders, type SupabaseConfig } from './lib.ts';
 
-export type PrivateDataset = 'tool_defs' | 'tool_set_versions' | 'tool_flags' | 'lookups' | 'interactions' | 'reviews' | 'sandbox_runs';
-export const PRIVATE_DATASETS: readonly PrivateDataset[] = ['tool_defs', 'tool_set_versions', 'tool_flags', 'lookups', 'interactions', 'reviews', 'sandbox_runs'];
+export type PrivateDataset = 'tool_defs' | 'tool_set_versions' | 'tool_flags' | 'lookups' | 'interactions' | 'reviews' | 'sandbox_runs' | 'notable';
+export const PRIVATE_DATASETS: readonly PrivateDataset[] = ['tool_defs', 'tool_set_versions', 'tool_flags', 'lookups', 'interactions', 'reviews', 'sandbox_runs', 'notable'];
 export const PRIVATE_FROM = '2026-10-21'; // 0.5.0 첫 저장일 (도구 정의 3종)
 const PROJECT_FROM = '2026-09-26'; // 0.1.0 — 조회·상호작용 기록 시작
 
@@ -94,6 +96,17 @@ export const SPECS: Record<PrivateDataset, DatasetSpec> = {
     pageSize: 500,
     from: '2026-10-21',
     // 샌드박스 실행은 06:47 KST(21:47 UTC)에 시작해 최대 4시간 — UTC 자정을 넘긴다
+    settleDays: 1,
+  },
+  notable: {
+    table: 'scanner_notable',
+    timeColumn: 'created_at',
+    key: 'id',
+    columns: null,
+    pageSize: 1000,
+    // 레이다 첫 실행(2026-10-26). 그 앞 날짜의 기록(day 10/15~)도 created_at 은 10/26 이후라 빠지지 않는다.
+    from: '2026-10-26',
+    // 규칙 실행은 예약 지연으로 UTC 자정을 넘길 수 있다
     settleDays: 1,
   },
 };

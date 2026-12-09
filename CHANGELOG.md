@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 - Daily dataset in [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data): `radar/daily/YYYY/MM/YYYY-MM-DD.csv.gz`, one row per record, from 2026-10-15, written two days after the day; listed in `MANIFEST.csv`, signed daily, copied to Hugging Face.
 - Terms: records published from 2026-12-10 are released under CC BY 4.0 and stay published; records made after a later date may be offered under different terms, announced in advance. Switches, as for the stdio sandbox: `RADAR_PUBLIC=1` (Vercel) and `RADAR_PUBLIC_UNTIL` (Vercel and the backup workflow).
 - Tool-definition rules `rule_version` 2: `group_key` groups Cloudflare Workers namespaces (`dev.workers.<account>.<app>`) per account. Conditions unchanged; version 1 records stay as they were.
+- `P7_declared_missing_package` `rule_version` 2: a declaration counts when it was active on that day, including Registry entries removed after 00:00 UTC of that day. Version 1 required the entry to still be active when the rule ran and matched none of the eight first-check 404s between 2026-10-26 and 2026-12-08; those days were computed again with version 2.
+- The private archive now also keeps every radar record (all columns) per day, the source for any later terms.
 
 ### Fixed (2026-12-10, prebuilt server cards)
 - Lookups answered from a prebuilt server card (most `mcp:` lookups and server pages) did not carry the stdio sandbox block, because cards are built outside Vercel where the publication switch is not set. The sandbox and radar blocks are now added when the card is served, with the same switches and cut-off dates as a live lookup.

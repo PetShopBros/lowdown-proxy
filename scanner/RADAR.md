@@ -28,7 +28,7 @@ Inputs: Lowdown's daily npm and PyPI package snapshots and the Registry declarat
 
 A state that was already present when Lowdown first checked a package is not recorded, except for `P7`.
 
-`P7` needs the declaration to still be active when the rule runs. The Registry often removes an entry whose package does not exist before that, so `P7` rarely matches: between 2026-10-26 and 2026-12-08 eight first checks returned 404 and all eight entries had already been removed.
+`P7` counts a declaration that was active on that day, including entries removed from the Registry after 00:00 UTC of that day (`rule_version` 2, from 2026-12-10). Version 1 required the entry to still be active when the rule ran, and the Registry often removes an entry whose package does not exist before that: between 2026-10-26 and 2026-12-08 eight first checks returned 404 and none was recorded. Those days were computed again with version 2 on 2026-12-10.
 
 ## Tool-definition rules
 
