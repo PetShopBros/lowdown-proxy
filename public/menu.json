@@ -14,13 +14,14 @@
     {
       "menu": "install-check",
       "question": "Should I install or connect this MCP server? Facts to decide before installing.",
-      "contains": "status, payment, packages, stdio, declared-vs-observed, content-flags",
+      "contains": "status, payment, packages, stdio, radar, declared-vs-observed, content-flags",
       "example": "https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?menu=install-check",
       "includes": [
         "status",
         "payment",
         "packages",
         "stdio",
+        "radar",
         "declared-vs-observed",
         "content-flags"
       ]
@@ -75,6 +76,12 @@
       "question": "Did its tool definitions change, when, and with or without a server version change?",
       "contains": "scanner.definition_changes",
       "example": "https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?menu=tools"
+    },
+    {
+      "menu": "radar",
+      "question": "Did a fixed rule mark a notable fact about this server or its declared packages (deprecated, gone, released after long dormancy, tool definitions changed after a stable period)?",
+      "contains": "radar (per record: day, rule, rule_version, subject, evidence), radar_note, radar_terms",
+      "example": "https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?menu=radar"
     },
     {
       "menu": "declared-vs-observed",
@@ -143,12 +150,6 @@
     }
   ],
   "planned": [
-    {
-      "menu": "radar",
-      "what": "Rule-based notable facts (for example a deprecated package, or tool definitions that changed without a server version change), with the rule and the evidence. No scores.",
-      "status": "recorded privately since 2026-10-26; results are not in the public dataset (CC BY 4.0) or this API and will be offered separately later",
-      "spec": "https://github.com/PetShopBros/lowdown-proxy/blob/main/scanner/RADAR.md"
-    },
     {
       "menu": "watch",
       "what": "Notify when chosen servers change.",

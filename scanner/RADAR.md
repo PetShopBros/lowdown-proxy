@@ -4,10 +4,11 @@ The radar marks notable facts in Lowdown's own daily records with fixed rules: a
 
 ## Status
 
-- Recorded daily since 2026-10-26 with rule_version 1. `P3` has been recorded since 2026-10-29.
-- Package rules cover the npm and PyPI packages declared in the official MCP Registry (daily package snapshots). Tool-definition rules cover the fixed cohort of 10,000 remote servers observed every day.
-- Results are recorded privately. They are not part of Lowdown's public dataset (CC BY 4.0), and the lookup API and the MCP tools do not return them. They will be offered separately later.
-- To ask about access, [open an issue](https://github.com/PetShopBros/lowdown-proxy/issues).
+- Recorded daily since 2026-10-26 with no missing day. Records dated 2026-10-15 to 2026-10-25 were computed from existing observations when the radar started. `P3` has been recorded since 2026-10-29.
+- Package rules cover the npm and PyPI packages declared in the official MCP Registry (daily package snapshots). Tool-definition rules cover the fixed cohort of 10,000 remote servers observed every day; servers checked on the 3-day rotation and servers observed only because someone looked them up are not covered.
+- **Public since 2026-12-10.** Per server: `GET /api/reputation/mcp:{namespace}/{name}?menu=radar` (also inside `install-check` and the full record), the server page, and the remote MCP server. Every record: the daily `radar/` dataset in [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data), one CSV per UTC day, written two days later once the tool-definition rules have confirmed the day.
+- Terms: records published from 2026-12-10 are released under CC BY 4.0 and stay published. Records made after a later date may be offered under different terms; that date will be announced in advance.
+- 2,808 records as of 2026-12-08.
 
 This page is the specification: what each rule means, what it reads, and how a record is written.
 
@@ -27,6 +28,8 @@ Inputs: Lowdown's daily npm and PyPI package snapshots and the Registry declarat
 
 A state that was already present when Lowdown first checked a package is not recorded, except for `P7`.
 
+`P7` needs the declaration to still be active when the rule runs. The Registry often removes an entry whose package does not exist before that, so `P7` rarely matches: between 2026-10-26 and 2026-12-08 eight first checks returned 404 and all eight entries had already been removed.
+
 ## Tool-definition rules
 
 Inputs: Lowdown's daily `initialize` and `tools/list` observations of the fixed cohort (servers that answered `tools/list`).
@@ -41,6 +44,8 @@ Inputs: Lowdown's daily `initialize` and `tools/list` observations of the fixed 
 | `R2_changed_same_server_version` | as `R1`, but the declared server version stayed the same (never recorded together with `R1`) |
 | `R3_tool_removed` | the set of tool names changed and the tool count went down |
 
+`rule_version` 2 (from 2026-12-10) changes only the `group_key` of tool-definition records: Cloudflare Workers namespaces (`dev.workers.<account>.<app>`) are grouped per account. The rules themselves are unchanged, and records written with version 1 stay as they were.
+
 A server with several remote addresses gets one record per rule per day; the number of remotes that changed is part of the evidence.
 
 ## Records
@@ -51,7 +56,7 @@ A server with several remote addresses gets one record per rule per day; the num
 | `rule_id`, `rule_version` | which rule, in which version |
 | `subject_kind` | `npm`, `pypi` or `server` |
 | `subject` | package name (PyPI names normalized per PEP 503) or Registry server name |
-| `group_key` | npm scope or Registry namespace, used to group same-day records of one publisher |
+| `group_key` | npm scope or Registry namespace, used to group same-day records that share a prefix (it says only that the prefix is shared, not that one operator made them) |
 | `evidence` | the values that matched the rule, such as versions, day counts or tool counts. No hashes, remote addresses, descriptions or other raw text |
 
 ## Reading a record

@@ -12,7 +12,21 @@
 
 import type { SupabaseConfig } from './lib.ts';
 import { supabaseHeaders } from './lib.ts';
-import { NOTABLE_RULE_VERSION, type NotableRow, type RuleId } from './notable-lib.ts';
+import { type NotableRow, type RuleId } from './notable-lib.ts';
+
+/**
+ * 도구 정의 규칙(R1~R3)의 rule_version. 2026-12-10 레이다 공개 때 2 로 올림: 묶음 키만 바뀜(판정 조건은 그대로).
+ *   dev.workers.<계정>.<앱> 네임스페이스(Cloudflare Workers)는 계정 단위로 묶는다. 이전 행(1)은 고치지 않는다(원칙 1).
+ *   묶음 키는 "같은 계정 접두사"라는 사실만 뜻한다. 같은 운영자라고 단정하지 않는다.
+ */
+export const TOOLS_RULE_VERSION = 2;
+
+/** 같은 날 묶음 키: Registry 네임스페이스. dev.workers.<계정>.* 는 dev.workers.<계정> 으로 자른다. */
+export function toolsGroupKey(namespace: string): string {
+  const ns = namespace.toLowerCase();
+  const w = /^(dev\.workers\.[^.]+)\./.exec(ns);
+  return `ns:${w ? w[1] : ns}`;
+}
 import type { DiffIoDeps } from './registry-diff.ts';
 import { readErrorBody } from './rest-retry.ts';
 
@@ -147,10 +161,10 @@ export function buildToolNotable(rows: readonly ObsIn[], opts: { minDay?: string
     out.push({
       day: c.day,
       rule_id: c.rule,
-      rule_version: NOTABLE_RULE_VERSION,
+      rule_version: TOOLS_RULE_VERSION,
       subject_kind: 'server',
       subject: server,
-      group_key: `ns:${m[1]!.toLowerCase()}`,
+      group_key: toolsGroupKey(m[1]!),
       evidence: {
         server,
         kinds: c.kinds,

@@ -68,7 +68,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const logged = await supabase.from("reputation_lookups").insert({ ...lookupRow, ...(card.resultKind ? { result_kind: card.resultKind } : {}), ...(menu ? { menu } : {}) } as never);
         if (logged.error) await supabase.from("reputation_lookups").insert(lookupRow as never);
         res.setHeader("X-Lowdown-Card", card.builtAt);
-        return res.status(200).json(await attachSince(supabase, applyMenu(withEvidence(card.body), menu), sinceReq, Date.now()));
+        return res.status(200).json(await attachSince(supabase, applyMenu(withEvidence(await liveCardBlocks(supabase, card.body)), menu), sinceReq, Date.now()));
       }
     }
 
@@ -338,6 +338,36 @@ async function readCard(supabase: any, target: string, now: number, allowPreviou
   } catch {
     return null; // 카드 읽기 실패 → 실시간 계산
   }
+}
+
+/**
+ * 미리 만든 카드에 공개 스위치가 있는 블록(stdio 샌드박스·레이다)을 조회 시점에 붙인다(2026-12-10).
+ * 카드는 GitHub Actions 에서 만들어 Vercel 의 SANDBOX_PUBLIC·RADAR_PUBLIC 을 모른다 → 카드 응답에 두 블록이 빠지던 것을 고친다.
+ * 스위치·마감일은 실시간 계산과 같은 함수(attachSandbox·attachRadar)가 Vercel 환경 변수로 판단한다. 카드에 이미 있던 값은 버리고 다시 싣는다.
+ */
+export async function liveCardBlocks(supabase: any, body: Body): Promise<Body> {
+  const name = typeof body.resolved_target === "string" && body.resolved_target.startsWith("mcp:") ? body.resolved_target.slice(4) : typeof body.target === "string" && body.target.startsWith("mcp:") ? body.target.slice(4) : null;
+  if (!name) return body;
+  const declared: DeclaredPackage[] = (Array.isArray(body.packages) ? body.packages : [])
+    .filter((p: any) => p && typeof p.registry === "string" && typeof p.name === "string")
+    .map((p: any) => ({ type: p.registry, identifier: p.name, version: typeof p.declared_version === "string" ? p.declared_version : null }));
+  const ev = {} as Evidence;
+  await Promise.all([declared.length > 0 ? attachSandbox(supabase, ev, declared) : Promise.resolve(), attachRadar(supabase, ev, name, declared)]);
+  const out: Body = {};
+  const live = { ...(sandboxFields(ev.sandbox, ev.sandboxUntil ?? null) ?? {}), ...(radarFields(ev.radar, ev.radarUntil ?? null) ?? {}) };
+  const drop = new Set(["sandbox", "sandbox_note", "sandbox_terms", "sandbox_public_until", "radar", "radar_note", "radar_terms", "radar_public_until"]);
+  let placed = false;
+  for (const [k, v] of Object.entries(body)) {
+    if (drop.has(k)) continue;
+    // 실시간 계산(evidenceFields)과 같은 자리: scanner 앞(없으면 source 앞)
+    if (!placed && (k === "scanner" || k === "source")) {
+      Object.assign(out, live);
+      placed = true;
+    }
+    out[k] = v;
+  }
+  if (!placed) Object.assign(out, live);
+  return out;
 }
 
 export const BULK_DATA_LINK = '<https://github.com/PetShopBros/lowdown-data>; rel="related"; title="Daily dataset for bulk use (CC BY 4.0)"';
@@ -644,6 +674,10 @@ interface Evidence {
   sandbox?: Array<Record<string, unknown>>;
   /** 공개 마감일(SANDBOX_PUBLIC_UNTIL). null 이면 마감 없음 */
   sandboxUntil?: string | null;
+  /** 레이다 기록 (RADAR_PUBLIC=1 일 때만, 2026-12-10 공개) */
+  radar?: Array<Record<string, unknown>>;
+  /** 레이다 공개 마감일(RADAR_PUBLIC_UNTIL). null 이면 마감 없음 */
+  radarUntil?: string | null;
   /** npm:/pypi: 입력인데 그 패키지를 선언한 Registry 항목이 없음(형식 검사 통과한 이름) */
   undeclared?: { type: PackageInputType; ident: string };
   /** 이 Registry 항목의 Lowdown 서버 기록 페이지(lowdown-pages 에 있을 때만) */
@@ -1520,6 +1554,7 @@ async function buildEvidence(supabase: any, target: string, lookup: ScannerLooku
         declared.length > 0 ? attachPackages(supabase, ev, declared, now, false) : Promise.resolve(),
         declared.length > 0 ? attachSandbox(supabase, ev, declared) : Promise.resolve(),
         typeof r.name === "string" ? recordPageFor(r.name, now) : Promise.resolve(null),
+        typeof r.name === "string" ? attachRadar(supabase, ev, r.name, declared) : Promise.resolve(),
         typeof r.name === "string" ? attachStatus(supabase, ev, `mcp:${r.name}`, now) : Promise.resolve(),
       ]);
       if (page) ev.recordPage = page;
@@ -1814,6 +1849,8 @@ function evidenceFields(ev: Evidence | null, lookup: ScannerLookup | null): Reco
   }
   const sb = sandboxFields(ev?.sandbox, ev?.sandboxUntil ?? null);
   if (sb) Object.assign(out, sb);
+  const rd = radarFields(ev?.radar, ev?.radarUntil ?? null);
+  if (rd) Object.assign(out, rd);
   const scanner = scannerFields(lookup);
   if (scanner.scanner && ev?.scannerExtra && lookup?.summary) {
     const { note, ...rest } = scanner.scanner as Record<string, unknown>;
@@ -2498,6 +2535,108 @@ async function attachSandbox(supabase: any, ev: Evidence, declared: DeclaredPack
   }
 }
 
+// ── 레이다 공개 블록 (scanner_notable, 규칙: scanner/RADAR.md, 2026-12-10 이반 승인) ─────────────────
+// 고정 규칙이 표시한 "눈여겨볼 사실"을 서버(R1~R3)와 그 서버가 선언한 npm·PyPI 패키지(P1~P7) 단위로 싣는다. 점수·판정 없음.
+// 공개 조건은 stdio 샌드박스와 같다: 공개일부터 CC BY 4.0, 공개한 것은 회수하지 않음, 어떤 날 이후 기록은 다른 조건일 수 있고 미리 알림.
+// 스위치: RADAR_PUBLIC=1 이고 DB 에서 공개 열 읽기가 열려 있을 때만 읽는다(supabase/2026-12-10_radar_public.sql).
+//   RADAR_PUBLIC_UNTIL=YYYY-MM-DD(UTC, 그날 포함)이면 그날까지의 기록만. 형식이 틀리면 싣지 않는다(잘못 공개하지 않게).
+// evidence 는 쓸 때부터 공개 전제(버전·날짜 수·도구 수·바뀐 부분 종류만). 그래도 응답에는 허용 모양의 값만 다시 거른다.
+export const RADAR_RULES: Readonly<Record<string, string>> = {
+  P1_npm_deprecated: "The npm latest version newly carries a deprecated mark.",
+  P2_npm_not_found: "An npm package that existed now returns 404.",
+  P3_npm_release_after_dormancy: "A new npm latest version appeared after the package had not been modified for at least 180 days.",
+  P4_pypi_archived: "The PyPI project status changed to archived or quarantined.",
+  P5_pypi_latest_yanked: "The latest PyPI release was yanked.",
+  P6_pypi_not_found: "A PyPI project that existed now returns 404.",
+  P7_declared_missing_package: "A package newly declared in the MCP Registry already returned 404 the first time Lowdown checked it.",
+  R1_first_change_after_stable: "Tool definitions changed after at least 7 unchanged comparisons, and the server version also changed or could not be read.",
+  R2_changed_same_server_version: "Tool definitions changed after at least 7 unchanged comparisons while the server version stayed the same.",
+  R3_tool_removed: "The set of tool names changed and the tool count went down.",
+};
+export const RADAR_PUBLIC_SINCE = "2026-12-10";
+export const RADAR_SPEC_URL = "https://github.com/PetShopBros/lowdown-proxy/blob/main/scanner/RADAR.md";
+export const RADAR_NOTE =
+  "Records written by fixed rules over Lowdown's own daily records; each names the rule and the values that matched it. Not a score or a judgment: a tool definition change is often a normal update. " +
+  "Tool-definition rules (R) cover the fixed sample of 10,000 remote servers observed every day; package rules (P) cover npm and PyPI packages declared in the MCP Registry. No record does not mean nothing happened. " +
+  `Recorded daily since 2026-10-26; earlier records were computed from existing observations when the radar started. Rules: ${RADAR_SPEC_URL}`;
+export const RADAR_TERMS =
+  `Radar records published from ${RADAR_PUBLIC_SINCE} are released under CC BY 4.0 and stay published. ` +
+  "Records made after a later date may be offered under different terms; that date will be announced in advance.";
+const RADAR_MAX = 60;
+const RADAR_SAFE_STR = /^[A-Za-z0-9._:@\/+~ -]{0,120}$/;
+const RADAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** evidence 값 거르기: 숫자·불·null·안전한 글자·안전한 글자 배열·{from,to} 같은 한 단계 객체만. 나머지 키는 버린다. */
+export function radarEvidence(e: unknown): Record<string, unknown> {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return {};
+  const prim = (v: unknown) => v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && RADAR_SAFE_STR.test(v));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(e as Record<string, unknown>)) {
+    if (!/^[a-z_]{1,40}$/.test(k)) continue;
+    if (prim(v)) out[k] = v;
+    else if (Array.isArray(v) && v.length <= 20 && v.every((x) => typeof x === "string" && RADAR_SAFE_STR.test(x))) out[k] = v;
+    else if (v && typeof v === "object" && !Array.isArray(v)) {
+      const inner = Object.entries(v as Record<string, unknown>).filter(([ik, iv]) => /^[a-z_]{1,40}$/.test(ik) && prim(iv));
+      if (inner.length > 0 && inner.length <= 6) out[k] = Object.fromEntries(inner);
+    }
+  }
+  return out;
+}
+
+/** DB 행 → 응답 행. 모르는 규칙·이상한 날짜·마감일 뒤 기록은 버린다. 최근 날짜부터, 최대 RADAR_MAX 개. */
+export function shapeRadar(rows: ReadonlyArray<Record<string, any>>, until: string | null = null): Array<Record<string, unknown>> {
+  return rows
+    .filter((r) => typeof r.rule_id === "string" && RADAR_RULES[r.rule_id] !== undefined && Object.hasOwn(RADAR_RULES, r.rule_id))
+    .filter((r) => typeof r.day === "string" && RADAR_DAY.test(r.day.slice(0, 10)) && (!until || r.day.slice(0, 10) <= until))
+    .filter((r) => ["server", "npm", "pypi"].includes(r.subject_kind) && typeof r.subject === "string" && RADAR_SAFE_STR.test(r.subject))
+    .sort((a, b) => (a.day === b.day ? String(a.rule_id).localeCompare(String(b.rule_id)) : a.day < b.day ? 1 : -1))
+    .slice(0, RADAR_MAX)
+    .map((r) => ({
+      day: r.day.slice(0, 10),
+      rule: r.rule_id,
+      rule_version: Number.isInteger(r.rule_version) ? r.rule_version : null,
+      subject_kind: r.subject_kind,
+      subject: r.subject,
+      means: RADAR_RULES[r.rule_id],
+      evidence: radarEvidence(r.evidence),
+    }));
+}
+
+/** 응답에 싣는 radar 필드 묶음. 기록이 없으면 null. 마감일이 있으면 radar_public_until. */
+export function radarFields(rows: ReadonlyArray<Record<string, unknown>> | undefined, until: string | null = null): Record<string, unknown> | null {
+  if (!rows || rows.length === 0) return null;
+  return { radar: rows, radar_note: RADAR_NOTE, radar_terms: RADAR_TERMS, ...(until ? { radar_public_until: until } : {}) };
+}
+
+/** 스위치(RADAR_PUBLIC=1)가 켜져 있을 때만 이 서버와 선언 패키지의 레이다 기록을 읽는다. 실패하면 블록 없이 계속. */
+async function attachRadar(supabase: any, ev: Evidence, name: string, declared: DeclaredPackage[]): Promise<void> {
+  if (process.env.RADAR_PUBLIC !== "1") return;
+  const cutoff = sandboxCutoff(process.env.RADAR_PUBLIC_UNTIL);
+  if (!cutoff.ok) return;
+  const cols = "day,rule_id,rule_version,subject_kind,subject,evidence";
+  const wanted: Array<[string, string[]]> = [["server", [name]]];
+  const npm = declared.filter((d) => d.type === "npm" && d.identifier).map((d) => d.identifier as string);
+  const pypi = declared.filter((d) => d.type === "pypi" && d.identifier).map((d) => normalizePypiName(d.identifier as string));
+  if (npm.length) wanted.push(["npm", [...new Set(npm)].slice(0, 20)]);
+  if (pypi.length) wanted.push(["pypi", [...new Set(pypi)].slice(0, 20)]);
+  try {
+    const results = await Promise.all(
+      wanted.map(([kind, subjects]) =>
+        supabase.from("scanner_notable").select(cols).eq("subject_kind", kind).in("subject", subjects).order("day", { ascending: false }).limit(RADAR_MAX),
+      ),
+    );
+    const rows: Array<Record<string, any>> = [];
+    for (const r of results) if (!r.error && Array.isArray(r.data)) rows.push(...r.data);
+    const shaped = shapeRadar(rows, cutoff.until);
+    if (shaped.length > 0) {
+      ev.radar = shaped;
+      ev.radarUntil = cutoff.until;
+    }
+  } catch {
+    // 레이다 조회 실패 → 블록 없이 계속
+  }
+}
+
 /** 입력에 글자 그대로의 이스케이프(\n, < 등)가 있으면 그 사실만 알린다. 입력은 고치지 않는다. */
 export function escapeNote(target: string): string | null {
   const m = target.match(/\\(?:u[0-9A-Fa-f]{4}|[nrt"\\/])/);
@@ -2532,6 +2671,7 @@ export const DISHES: Record<string, MenuItem> = {
   packages: { question: "Are the npm or PyPI packages it declares deprecated, yanked, archived, or gone (404)?", contains: "packages, packages_note" },
   stdio: { question: "Does its declared npm or PyPI package start over stdio in an isolated sandbox and answer initialize and tools/list?", contains: "sandbox (per declared package version: outcome, reached_level, tool_count, install_scripts, date), sandbox_note, sandbox_terms" },
   tools: { question: "Did its tool definitions change, when, and with or without a server version change?", contains: "scanner.definition_changes" },
+  radar: { question: "Did a fixed rule mark a notable fact about this server or its declared packages (deprecated, gone, released after long dormancy, tool definitions changed after a stable period)?", contains: "radar (per record: day, rule, rule_version, subject, evidence), radar_note, radar_terms" },
   "declared-vs-observed": { question: "Does what the MCP Registry and the server's own cards declare (version, hosts, endpoints, name) match what is observed?", contains: "scanner.declared_vs_observed (since: since when the current match or mismatch has held, 30 days)" },
   "content-flags": { question: "Did a tool definition change add a URL or invisible characters?", contains: "content_flags (from scanner.definition_changes events with new_flags)" },
   "tool-list": { question: "Which tools does it expose, without connecting to it?", contains: "scanner.tools" },
@@ -2543,8 +2683,8 @@ export const DISHES: Record<string, MenuItem> = {
 export const SETS: Record<string, MenuItem & { includes: string[] }> = {
   "install-check": {
     question: "Should I install or connect this MCP server? Facts to decide before installing.",
-    contains: "status, payment, packages, stdio, declared-vs-observed, content-flags",
-    includes: ["status", "payment", "packages", "stdio", "declared-vs-observed", "content-flags"],
+    contains: "status, payment, packages, stdio, radar, declared-vs-observed, content-flags",
+    includes: ["status", "payment", "packages", "stdio", "radar", "declared-vs-observed", "content-flags"],
   },
   "change-watch": {
     question: "What changed recently on this server?",
@@ -2555,8 +2695,10 @@ export const SETS: Record<string, MenuItem & { includes: string[] }> = {
 };
 
 /** 아직 열지 않은 메뉴: 이름만 예약. 무엇인지·언제인지 사실만. */
+/** 아직 공개하지 않은 기록 종류(install-check 의 not_yet_included 에 알린다). 유료 세트(watch 등)는 기록 종류가 아니라 넣지 않는다. 2026-12-10 radar 공개로 비었다. */
+export const PENDING_RECORD_KINDS = new Set<string>([]);
 export const PLANNED: Record<string, { what: string; status: string; spec?: string }> = {
-  radar: { what: "Rule-based notable facts (for example a deprecated package, or tool definitions that changed without a server version change), with the rule and the evidence. No scores.", status: "recorded privately since 2026-10-26; results are not in the public dataset (CC BY 4.0) or this API and will be offered separately later", spec: "https://github.com/PetShopBros/lowdown-proxy/blob/main/scanner/RADAR.md" },
+  // radar: 2026-12-10 공개(DISHES.radar). 준비 중인 메뉴가 생기면 여기에.
   watch: { what: "Notify when chosen servers change.", status: "planned paid set; not available" },
   "bulk-history": { what: "Many servers and history longer than 30 days in one request (the raw daily data stays free in the public dataset).", status: "planned paid set; not available" },
 };
@@ -2634,6 +2776,10 @@ function addDish(out: Body, b: Body, dish: string): void {
     case "tools":
       mergeScanner(scannerPart(sc, ["definition_changes"]));
       break;
+    case "radar":
+      // 레이다 기록은 규칙·조건이 따로라 별도 필드. 기록이 없으면 싣지 않는다(없음 ≠ 아무 일 없음, radar_note 참고).
+      for (const k of ["radar", "radar_note", "radar_terms", "radar_public_until"]) if (b[k] !== undefined) out[k] = b[k];
+      break;
     case "declared-vs-observed":
       mergeScanner(scannerPart(sc, ["declared_vs_observed"]));
       break;
@@ -2673,8 +2819,8 @@ export function applyMenu(body: Body, menu: string | null): Body {
   const dishes = set ? set.includes : [menu];
   for (const d of dishes) addDish(out, body, d);
   if (set && menu === "install-check") {
-    // 아직 공개하지 않는 기록 종류만 알린다. stdio 는 2026-12-08 부터 공개(결과가 없는 서버는 stdio 블록이 없을 뿐).
-    const notYet = Object.entries(PLANNED).filter(([k]) => k === "radar").map(([k, v]) => ({ menu: k, status: v.status }));
+    // 아직 공개하지 않는 기록 종류만 알린다. stdio 는 2026-12-08, radar 는 2026-12-10 부터 공개(결과가 없는 서버는 블록이 없을 뿐).
+    const notYet = Object.entries(PLANNED).filter(([k]) => PENDING_RECORD_KINDS.has(k)).map(([k, v]) => ({ menu: k, status: v.status }));
     if (notYet.length > 0) out.not_yet_included = notYet;
   }
   if (body.source !== undefined) out.source = body.source; // 출처는 항상 맨 끝

@@ -204,7 +204,6 @@ const FAILED_STATES = new Set(["no_response", "invalid_response"]);
 export const EVIDENCE_NOT_CHECKED = [
   { item: "tool_calls", note: "Lowdown never calls a tool." },
   { item: "payment_at_tool_call", note: "Payment asked only when a tool is called is not seen." },
-  { item: "radar", note: "Rule-based notable facts are recorded privately and not included." },
 ];
 const EVIDENCE_BASIS =
   "Dated observations from one network location: POST initialize, then tools/list; no tool calls, no credentials. " +
@@ -249,6 +248,11 @@ export function evidenceSnapshot(name: string, j: Record<string, any>): Record<s
       ? { result: "checked", items: sbRows, ...(typeof j.sandbox_terms === "string" ? { terms: j.sandbox_terms } : {}) }
       : { result: "not_checked" };
 
+  // 레이다 (2026-12-10 공개): 조회 응답의 radar 행을 그대로. 기록이 없으면 not_checked(규칙이 맞지 않았거나 대상 밖 — 아무 일 없음이라는 뜻 아님).
+  const rdRows = Array.isArray(j.radar) ? j.radar.filter((r: unknown) => obj(r)) : [];
+  const radar: Record<string, unknown> =
+    rdRows.length > 0 ? { result: "checked", items: rdRows, ...(typeof j.radar_terms === "string" ? { terms: j.radar_terms } : {}) } : { result: "not_checked" };
+
   const dvo = obj(sc?.declared_vs_observed);
   const declaredVsObserved: Record<string, unknown> = dvo ? { result: "checked", value: dvo } : { result: "not_checked" };
 
@@ -273,7 +277,7 @@ export function evidenceSnapshot(name: string, j: Record<string, any>): Record<s
       last_observed_at: st ? day(st.latest_check) : null,
       observation_basis: st?.observation_basis ?? (outOfSample ? "not_observed" : null),
     },
-    checks: { response, payment, packages, stdio_sandbox: stdioSandbox, declared_vs_observed: declaredVsObserved, content_flags: contentFlags },
+    checks: { response, payment, packages, stdio_sandbox: stdioSandbox, radar, declared_vs_observed: declaredVsObserved, content_flags: contentFlags },
     not_checked: EVIDENCE_NOT_CHECKED,
     retrieved_at: typeof j.source?.retrieved_at === "string" ? j.source.retrieved_at : null,
     basis: EVIDENCE_BASIS,
@@ -377,6 +381,9 @@ export function atAGlance(j: Record<string, any>): string {
   // stdio 샌드박스 (2026-12-08): 결과가 있을 때만 한 줄. 없으면 줄을 만들지 않는다(대상이 아닌 서버가 대부분).
   const sb = sandboxGlanceRow(j);
   if (sb) rows.push(sb);
+  // 레이다 (2026-12-10): 기록이 있을 때만 한 줄.
+  const rd = radarGlanceRow(j);
+  if (rd) rows.push(rd);
 
   return (
     `<h2>At a glance</h2><div class="scroll"><table><thead><tr><th>Item</th><th>Recorded</th><th>Date</th></tr></thead><tbody>` +
@@ -601,6 +608,10 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   const sandboxSection = secSandbox(j);
   if (sandboxSection) parts.push(sandboxSection);
 
+  // 레이다 (2026-12-10): 기록이 있을 때만
+  const radarSection = secRadar(j);
+  if (radarSection) parts.push(radarSection);
+
   // Registry
   if (reg) {
     parts.push(`<h2>MCP Registry declaration</h2><ul>`);
@@ -715,6 +726,70 @@ export function secSandbox(j: Record<string, any>, emptyText: string | null = nu
 const SANDBOX_EMPTY = "No sandbox result is recorded for this server's declared packages. Only npm and PyPI packages declared with stdio transport in the MCP Registry are run, each version once. This says nothing about the package.";
 const secSandboxMenu = (j: Record<string, any>) => secSandbox(j, SANDBOX_EMPTY);
 
+// ── 레이다 기록 (2026-12-10 공개) ─────────────────────────────────────
+// 값의 출처·조건은 조회 API(api/reputation/[target].ts "레이다 공개 블록")가 정한다. 이 절은 그리기만 한다.
+const RADAR_RULE_RE = /^[PR][1-7]_[a-z_]{3,40}$/;
+const RADAR_SUBJECT_RE = /^[A-Za-z0-9._:@\/+~ -]{1,120}$/;
+const RADAR_EVIDENCE_KEYS: Record<string, string> = {
+  version: "version",
+  kinds: "changed",
+  server_version: "server version",
+  tool_count: "tool count",
+  unchanged_comparisons_before: "unchanged before",
+  compared_with: "compared with",
+  dormant_days: "dormant days",
+  prev_modified: "previous release",
+  registry_type: "registry",
+  remotes_changed: "remotes changed",
+};
+/** 조회 응답의 radar 행 중 그릴 수 있는 것만. 최대 20개. */
+export function radarRows(j: Record<string, any>): Array<Record<string, any>> {
+  const rows: any[] = Array.isArray(j.radar) ? j.radar : [];
+  return rows
+    .filter((r) => r && typeof r === "object" && typeof r.rule === "string" && RADAR_RULE_RE.test(r.rule) && day(r.day) && typeof r.subject === "string" && RADAR_SUBJECT_RE.test(r.subject))
+    .slice(0, 20);
+}
+/** 증거 값 → "changed: desc; server version: 1.2.3" (알려진 키만, 값은 짧게). */
+export function radarEvidenceText(e: unknown): string {
+  if (!e || typeof e !== "object") return "";
+  const out: string[] = [];
+  for (const [k, label] of Object.entries(RADAR_EVIDENCE_KEYS)) {
+    const v = (e as Record<string, any>)[k];
+    if (v === undefined || v === null) continue;
+    let t = "";
+    if (Array.isArray(v)) t = v.filter((x) => typeof x === "string").join(", ");
+    else if (typeof v === "object" && "from" in v && "to" in v) t = `${v.from} → ${v.to}`;
+    else if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") t = String(v);
+    if (t) out.push(`${label}: ${t.slice(0, 80)}`);
+  }
+  return out.join("; ");
+}
+/** At a glance 한 줄(기록이 없으면 null). */
+export function radarGlanceRow(j: Record<string, any>): [string, string, string | null] | null {
+  const rows = radarRows(j);
+  if (!rows.length) return null;
+  const latest = rows[0]!;
+  return ["Radar records (fixed rules)", `${rows.length} record${rows.length === 1 ? "" : "s"}; latest: ${latest.rule}`, day(latest.day)];
+}
+/** 레이다 절. 값이 없으면 emptyText 가 있을 때만 그 문장을, 없으면 빈 문자열. */
+export function secRadar(j: Record<string, any>, emptyText: string | null = null): string {
+  const h = `<h2>Did a fixed rule mark something? (radar)</h2>`;
+  const rows = radarRows(j);
+  if (!rows.length) return emptyText ? `${h}<p>${esc(emptyText)}</p>` : "";
+  return (
+    h +
+    `<div class="scroll"><table><thead><tr><th>Date</th><th>Rule</th><th>Subject</th><th>Values that matched</th></tr></thead><tbody>` +
+    rows
+      .map((r) => `<tr><td>${esc(day(r.day))}</td><td><code>${esc(r.rule)}</code>${typeof r.means === "string" ? `<br><span class="muted">${esc(r.means)}</span>` : ""}</td><td>${esc(r.subject_kind)}: <code>${esc(r.subject)}</code></td><td>${esc(radarEvidenceText(r.evidence))}</td></tr>`)
+      .join("") +
+    `</tbody></table></div>` +
+    (typeof j.radar_note === "string" ? `<p class="muted">${esc(j.radar_note)}</p>` : "") +
+    (typeof j.radar_terms === "string" ? `<p class="muted">${esc(j.radar_terms)}</p>` : "")
+  );
+}
+const RADAR_EMPTY = "No radar record for this server or its declared packages. Tool-definition rules cover the fixed sample of servers observed every day; package rules cover declared npm and PyPI packages. No record does not mean nothing happened.";
+const secRadarMenu = (j: Record<string, any>) => secRadar(j, RADAR_EMPTY);
+
 // ── 메뉴 페이지 (2026-12-03, 이반 승인 A) ─────────────────────────────────────
 // /servers/{ns}/{name}?menu=<id> : 조회 API 의 ?menu= 응답(같은 데이터 계약)을 HTML 로. 새 판정·점수 없음.
 // noindex, canonical 은 그 서버의 기록 페이지(같은 서버의 일부를 보여 주는 페이지이므로).
@@ -726,6 +801,7 @@ export const MENU_PAGES: ReadonlyArray<{ id: string; label: string; title: strin
   { id: "payment", label: "Payment", title: "Payment asked when connecting" },
   { id: "packages", label: "Packages", title: "Declared npm and PyPI packages" },
   { id: "stdio", label: "stdio start", title: "Declared package started in a sandbox (stdio)" },
+  { id: "radar", label: "Radar", title: "Records written by fixed rules (radar)" },
   { id: "declared-vs-observed", label: "Declared vs observed", title: "What is declared vs what is observed" },
   { id: "history", label: "Last 30 days", title: "Each of the last 30 days" },
 ];
@@ -895,12 +971,13 @@ function secHistory(j: Record<string, any>): string {
 
 const MENU_SECTIONS: Record<string, Array<(j: Record<string, any>) => string>> = {
   // install-check 는 조회 API 세트와 같은 순서(status, payment, packages, stdio, ...). stdio 결과가 없으면 secSandbox 는 빈 문자열.
-  "install-check": [secStatus, secPayment, secPackages, (j) => secSandbox(j), secDeclared, secContentFlags],
+  "install-check": [secStatus, secPayment, secPackages, (j) => secSandbox(j), (j) => secRadar(j), secDeclared, secContentFlags],
   "change-watch": [secToolChanges, secContentFlags, secDeclared, secRegistryChanges],
   "tool-list": [secToolList],
   payment: [secPayment],
   packages: [secPackages],
   stdio: [secSandboxMenu],
+  radar: [secRadarMenu],
   "declared-vs-observed": [secDeclared],
   history: [secHistory],
 };

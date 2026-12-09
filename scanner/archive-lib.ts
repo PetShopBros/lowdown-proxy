@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { csvEscape, supabaseHeaders, type SupabaseConfig } from './lib.ts';
 
-export type ArchiveDataset = 'observations' | 'registry_changes' | 'registry_state_snapshot' | 'observations_parquet' | 'stdio_sandbox';
+export type ArchiveDataset = 'observations' | 'registry_changes' | 'registry_state_snapshot' | 'observations_parquet' | 'stdio_sandbox' | 'radar';
 
 export interface ManifestEntry {
   dataset: ArchiveDataset;
@@ -22,13 +22,17 @@ export interface ManifestEntry {
 
 export const MANIFEST_FILE = 'MANIFEST.csv';
 export const MANIFEST_COLUMNS = ['dataset', 'day', 'path', 'rows', 'bytes', 'sha256', 'written_at'] as const;
-const DATASETS: readonly ArchiveDataset[] = ['observations', 'registry_changes', 'registry_state_snapshot', 'observations_parquet', 'stdio_sandbox'];
+const DATASETS: readonly ArchiveDataset[] = ['observations', 'registry_changes', 'registry_state_snapshot', 'observations_parquet', 'stdio_sandbox', 'radar'];
 
 // 보관 시작일: 관찰은 첫 실행일, Registry 변경은 기준선(10/19) 다음 기록부터 존재
 export const OBSERVATIONS_FROM = '2026-10-06';
 export const REGISTRY_CHANGES_FROM = '2026-10-19';
 // stdio 샌드박스 실행 기록: 첫 실행일(2026-10-23 UTC). 공개 2026-12-08(이반 결정) — 그날 과거분까지 한꺼번에 보관한다.
 export const SANDBOX_FROM = '2026-10-23';
+// 레이다 기록(scanner_notable): 가장 이른 기록일(2026-10-15, 레이다 시작 10/26 때 기존 관측으로 계산). 공개 2026-12-10(이반 결정).
+export const RADAR_FROM = '2026-10-15';
+// R 규칙은 다음 관측에서 확정돼 하루 늦게 쓰이고 P 규칙은 패키지 수집 뒤에 쓰인다 → 닫힌 날보다 하루 더 기다린다(오늘-2 까지).
+export const RADAR_LAG_DAYS = 2;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -45,6 +49,8 @@ export function pathFor(dataset: ArchiveDataset, day: string): string {
       return `scanner_observations/parquet/${day}.parquet`;
     case 'stdio_sandbox':
       return `stdio_sandbox/daily/${y}/${m}/${day}.csv.gz`;
+    case 'radar':
+      return `radar/daily/${y}/${m}/${day}.csv.gz`;
   }
 }
 
@@ -282,3 +288,67 @@ export async function fetchSandboxRunsDay(cfg: SupabaseConfig, day: string, deps
   }
   return out;
 }
+
+// ─────────────────────────────────────────────
+// 레이다 기록 (공개 데이터셋, 2026-12-10)
+// ─────────────────────────────────────────────
+// 원본: scanner_notable(규칙 1건 = 1행). 공개 열은 조회 API 의 radar 블록과 같은 범위 + group_key. evidence 는 JSON 문자열 한 칸.
+//   넣지 않는 것: id, published, created_at. evidence 에는 처음부터 해시·원격 주소·원문이 없다(scanner/RADAR.md "Records").
+// 공개 마감일(RADAR_PUBLIC_UNTIL, 유료 전환용 스위치): stdio 와 같은 규칙. 비어 있으면 마감 없음, 날짜면 그날까지만, 형식이 틀리면 멈춤.
+
+export const RADAR_COLUMNS = ['day', 'rule_id', 'rule_version', 'subject_kind', 'subject', 'group_key', 'evidence'] as const;
+export const RADAR_SELECT = 'id,day,rule_id,rule_version,subject_kind,subject,group_key,evidence';
+
+/** RADAR_PUBLIC_UNTIL 값 → 날짜 또는 null(마감 없음). 형식이 틀리면 예외. */
+export function radarPublicUntil(raw: string | undefined): string | null {
+  const v = (raw ?? '').trim();
+  if (v === '') return null;
+  if (!DAY.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) throw new Error(`RADAR_PUBLIC_UNTIL must be YYYY-MM-DD, got: ${v}`);
+  return v;
+}
+
+/** 공개할 날: RADAR_FROM 부터 (오늘 - RADAR_LAG_DAYS) 까지(UTC), 마감일이 있으면 그날까지. */
+export function radarPublicDays(now: Date, until: string | null): string[] {
+  const last = new Date(now.getTime() - (RADAR_LAG_DAYS - 1) * 86_400_000);
+  const days = closedDays(RADAR_FROM, last);
+  return until === null ? days : days.filter((d) => d <= until);
+}
+
+/** scanner_notable 한 행 → 공개 행. evidence 는 키 순서를 고정한 JSON 문자열(같은 입력 = 같은 바이트). */
+export function toRadarRow(r: Record<string, unknown>): Record<string, unknown> {
+  const sortKeys = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
+  return {
+    day: r.day,
+    rule_id: r.rule_id,
+    rule_version: r.rule_version,
+    subject_kind: r.subject_kind,
+    subject: r.subject,
+    group_key: r.group_key,
+    evidence: JSON.stringify(sortKeys(r.evidence ?? {})),
+  };
+}
+
+/** 하루치 scanner_notable (id 순 페이지). 실패는 throw. */
+export async function fetchRadarDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}): Promise<Array<Record<string, unknown>>> {
+  const f = deps.fetchImpl ?? fetch;
+  const pageSize = deps.pageSize ?? 1000;
+  const base = `${cfg.url.replace(/\/+$/, '')}/rest/v1/scanner_notable`;
+  const out: Array<Record<string, unknown>> = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const qs = new URLSearchParams({ select: RADAR_SELECT, day: `eq.${day}`, order: 'id.asc', limit: String(pageSize), offset: String(offset) });
+    let res: Response;
+    try {
+      res = await f(`${base}?${qs.toString()}`, { headers: supabaseHeaders(cfg.key, { Accept: 'application/json' }), signal: AbortSignal.timeout(30_000) });
+    } catch {
+      throw new Error('scanner_notable read failed: network');
+    }
+    if (!res.ok) throw new Error(`scanner_notable read failed: HTTP ${res.status}`);
+    const page = (await res.json()) as Array<Record<string, unknown>>;
+    if (!Array.isArray(page)) throw new Error('scanner_notable read failed: unexpected response');
+    out.push(...page.map(toRadarRow));
+    if (page.length < pageSize) break;
+  }
+  return out;
+}
+

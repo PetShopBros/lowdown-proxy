@@ -111,6 +111,6 @@ describe('샌드박스 표시: Evidence Snapshot', () => {
     assert.equal(ev.checks.stdio_sandbox.terms, 'TERMS-TEXT');
     assert.equal(evidenceSnapshot(NAME, base()).checks.stdio_sandbox.result, 'not_checked');
     assert.equal(ev.not_checked.some((x: any) => x.item === 'stdio_sandbox'), false);
-    assert.ok(ev.not_checked.some((x: any) => x.item === 'radar'));
+    assert.equal(ev.not_checked.some((x: any) => x.item === 'radar'), false); // 2026-12-10 공개 → checks.radar
   });
 });

@@ -9,6 +9,12 @@ MCP Registry and the server's own cards declare, the state of its npm and PyPI p
 whether a declared stdio package actually starts in an isolated sandbox,
 when its tool definitions changed, and the payment terms it states. Facts, not scores.
 
+**New (2026-12-10): radar records are public.** Ten fixed rules mark the facts worth a second look —
+a declared package that became deprecated or disappeared, a release after half a year of silence,
+tool definitions that changed after a stable stretch while the server version stayed the same —
+with the rule and the values that matched it. 2,808 records since 2026-10-15, open per server and as a daily dataset:
+[what did the radar mark?](#what-did-the-radar-mark-rule-based-records)
+
 **New (2026-12-08): stdio sandbox results are public.** Lowdown has installed and started
 more than 60,000 versions of npm and PyPI packages that the MCP Registry declares as stdio servers,
 each in a sandbox with no network and no credentials, and recorded how far each one answered.
@@ -133,6 +139,52 @@ Where it appears:
 
 Each result is a fact about one start under these conditions, with its date. It is not a rating of the package.
 Results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance.
+
+## What did the radar mark? Rule-based records
+
+Lowdown's daily records are large. The radar reads them every day with ten fixed rules and writes down
+the facts that deserve a second look before you install or keep a server, each with the rule that matched
+and the values it matched on. No scores, no rankings, no verdicts: the rules are published and the same
+inputs always give the same records.
+
+| Rule | Recorded when |
+|---|---|
+| `P1_npm_deprecated` | the npm `latest` version newly carries a deprecated mark |
+| `P2_npm_not_found` | an npm package that existed now returns 404 |
+| `P3_npm_release_after_dormancy` | a new npm `latest` appears after at least 180 days without a modification |
+| `P4_pypi_archived` | the PyPI project status changes to `archived` or `quarantined` |
+| `P5_pypi_latest_yanked` | the latest PyPI release is yanked |
+| `P6_pypi_not_found` | a PyPI project that existed now returns 404 |
+| `P7_declared_missing_package` | a package newly declared in the Registry already returns 404 at Lowdown's first check |
+| `R1_first_change_after_stable` | tool definitions change after at least 7 unchanged comparisons, and the server version changed too (or could not be read) |
+| `R2_changed_same_server_version` | the same, but the server version stayed the same |
+| `R3_tool_removed` | the set of tool names changed and the tool count went down |
+
+| | as of 2026-12-08 |
+|---|---|
+| Records | 2,808 (P 199, R1 653, R2 1,764, R3 192) |
+| Recorded | daily since 2026-10-26, with no missing day; records from 2026-10-15 were computed from existing observations when the radar started |
+| Scope | package rules: npm and PyPI packages declared in the MCP Registry. Tool-definition rules: the fixed sample of 10,000 remote servers observed every day |
+
+R2 is the one most people ask about: in November, 73.6% of the tool-definition changes the radar confirmed came with no change in the server's version.
+A version pin does not pin what an agent is shown.
+
+```bash
+curl "https://lowdown-proxy.vercel.app/api/reputation/mcp:com.crosbynews/weather?menu=radar"
+```
+
+Each record carries `day`, `rule`, `rule_version`, `subject_kind` (`server`, `npm` or `pypi`), `subject`, `means` (the rule in one sentence) and `evidence` (versions, day counts, tool counts, which part changed; never hashes, addresses or raw text), followed by `radar_note` and `radar_terms`.
+
+Where it appears:
+
+- HTTP API: `?menu=radar`, and inside `?menu=install-check` and the full record (`radar`, `radar_note`, `radar_terms`).
+- Remote MCP server: `get_lowdown` with `menu: "install-check"` or without a menu.
+- Server pages: a "Did a fixed rule mark something?" section, a line in "At a glance", the `radar` part of the page, and `checks.radar` in the page's evidence snapshot.
+- Daily dataset: every record since 2026-10-15, one CSV per UTC day in [`radar/`](https://github.com/PetShopBros/lowdown-data/tree/main/radar) of [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data) (CC BY 4.0, listed in `MANIFEST.csv` and signed daily), copied to [Hugging Face](https://huggingface.co/datasets/art2meta/lowdown-mcp-observations). A day is written two days later, once the tool-definition rules have confirmed it.
+
+A record is a fact under these rules, not a judgment of the package, the server or its operator; a tool definition change is often a normal update.
+No record does not mean nothing happened. The full specification is in [scanner/RADAR.md](./scanner/RADAR.md).
+Records published from 2026-12-10 are released under CC BY 4.0 and stay published. Records made after a later date may be offered under different terms; that date will be announced in advance.
 
 ## Lookup tools for agents (MCP server)
 
@@ -350,6 +402,11 @@ Lowdown은 공개 MCP 서버를 설치하거나 연결하기 전에 확인할 �
 무엇을 선언하는지, npm·PyPI 패키지 상태, 선언된 stdio 패키지가 격리된 샌드박스에서 실제로 뜨는지,
 도구 정의가 언제 바뀌었는지, 서버가 밝힌 결제 조건. 점수가 아니라 사실입니다.
 
+**새 소식 (2026-12-10): 레이다 기록을 공개합니다.** 고정 규칙 10개가 매일 기록을 읽고, 한 번 더 봐야 할 사실 —
+선언된 패키지가 deprecated 되거나 사라짐, 반년 넘게 멈췄다가 나온 새 릴리스, 안정적이던 도구 정의가 서버 버전은 그대로인 채 바뀜 —
+을 규칙과 근거 값과 함께 남깁니다. 2026-10-15부터 2,808건, 서버별 조회와 매일 데이터셋으로 공개합니다:
+[레이다](#레이다-고정-규칙이-남긴-기록).
+
 **새 소식 (2026-12-08): stdio 샌드박스 결과를 공개합니다.** Lowdown은 MCP Registry가 stdio 서버로 선언한
 npm·PyPI 패키지 6만 개가 넘는 버전을 네트워크도 자격 증명도 없는 샌드박스에서 직접 설치하고 띄워,
 어디까지 응답했는지 기록해 왔습니다. `npx -y`나 `uvx`로 띄우기 전에 물어보세요. 자세한 내용은 아래
@@ -392,6 +449,20 @@ Registry가 `stdio`로 선언한 패키지마다, 선언 버전과 레지스트�
 조회: `GET https://lowdown-proxy.vercel.app/api/reputation/npm:@aimarket/warden?menu=stdio` (설치 전 확인 세트 `?menu=install-check`와 전체 기록에도 들어 있음). 원격 MCP의 `get_lowdown`은 `install-check`와 전체 조회로, 서버 페이지는 "Does its declared package start?" 절·At a glance 한 줄·`stdio` 메뉴 페이지·evidence snapshot의 `checks.stdio_sandbox`로 보여 줍니다. 2026-10-23부터의 모든 실행 기록은 매일 공개 데이터셋 [lowdown-data의 `stdio_sandbox/`](https://github.com/PetShopBros/lowdown-data/tree/main/stdio_sandbox)에 하루 한 파일(CSV, CC BY 4.0)로 쌓이고, `MANIFEST.csv`와 매일 서명에 함께 묶입니다.
 
 각 결과는 이 조건에서 한 번 띄운 사실과 그 날짜이며, 패키지에 대한 평가가 아닙니다. 2026-12-08부터 공개한 결과는 CC BY 4.0으로 계속 공개됩니다. 이후 특정 날짜부터 기록되는 결과는 다른 조건으로 제공될 수 있으며, 그 날짜는 미리 알립니다.
+
+### 레이다: 고정 규칙이 남긴 기록
+
+레이다는 Lowdown의 매일 기록을 공개된 고정 규칙 10개로 읽고, 설치하거나 계속 쓰기 전에 한 번 더 볼 만한 사실을
+맞은 규칙과 근거 값과 함께 남깁니다. 점수·순위·판정은 없고, 같은 입력이면 늘 같은 기록이 나옵니다.
+
+- 패키지 규칙(P1~P7): Registry가 선언한 npm·PyPI 패키지의 deprecated, 404, 180일 넘게 멈췄다가 나온 새 버전, PyPI archived·yanked, 선언했는데 처음부터 없는 패키지.
+- 도구 정의 규칙(R1~R3): 7번 넘게 그대로이던 도구 정의가 바뀜(R1 서버 버전도 바뀜, R2 서버 버전은 그대로), 도구가 사라짐(R3). 매일 보는 고정 표본 1만 개 원격 서버가 대상입니다.
+- 2026-12-08까지 2,808건(P 199, R1 653, R2 1,764, R3 192). 2026-10-26부터 하루도 빠지지 않고 기록했고, 2026-10-15~25 기록은 레이다를 시작할 때 기존 관측으로 계산했습니다.
+- 11월에 레이다가 확인한 도구 정의 변경의 73.6%는 서버 버전이 그대로였습니다. 버전을 고정해도 에이전트가 보는 도구는 고정되지 않습니다.
+
+조회: `GET https://lowdown-proxy.vercel.app/api/reputation/mcp:com.crosbynews/weather?menu=radar` (설치 전 확인 세트 `?menu=install-check`와 전체 기록에도 들어 있음). 서버 페이지는 "Did a fixed rule mark something?" 절·At a glance 한 줄·`radar` 메뉴 페이지·evidence snapshot의 `checks.radar`로 보여 줍니다. 2026-10-15부터의 모든 기록은 매일 공개 데이터셋 [lowdown-data의 `radar/`](https://github.com/PetShopBros/lowdown-data/tree/main/radar)에 하루 한 파일(CSV, CC BY 4.0)로 쌓입니다. 도구 정의 규칙이 하루 뒤에 확정되므로 하루치는 이틀 뒤에 씁니다.
+
+기록은 이 규칙 아래의 사실이며 패키지·서버·운영자에 대한 판단이 아닙니다. 도구 정의 변경은 정상 업데이트인 경우가 많습니다. 기록이 없다고 아무 일도 없었다는 뜻은 아닙니다. 규칙 전체는 [scanner/RADAR.md](./scanner/RADAR.md)에 있습니다. 2026-12-10부터 공개한 기록은 CC BY 4.0으로 계속 공개됩니다. 이후 특정 날짜부터 기록되는 것은 다른 조건으로 제공될 수 있으며, 그 날짜는 미리 알립니다.
 
 ### Scanner 관찰 데이터
 

@@ -238,8 +238,8 @@ describe('buildMonthly / renderMonthly', () => {
   });
 
   test('절마다 기준과 재계산 가능 여부, 해설 자리', () => {
-    assert.equal((md.match(/Reproducible from the public dataset: yes/g) ?? []).length, 8); // 2026-11-27 coverage, 2026-12-01 payment
-    assert.equal((md.match(/Reproducible from the public dataset: no/g) ?? []).length, 2);
+    assert.equal((md.match(/Reproducible from the public dataset: yes/g) ?? []).length, 9); // 2026-11-27 coverage, 2026-12-01 payment, 2026-12-10 6절(radar·stdio 데이터셋 공개)
+    assert.equal((md.match(/Reproducible from the public dataset: no/g) ?? []).length, 1);
     assert.equal((md.match(/<!-- TODO: commentary -->/g) ?? []).length, 7);
   });
 });

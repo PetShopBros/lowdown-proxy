@@ -15,6 +15,8 @@ configs:
   default: true
 - config_name: registry_changes
   data_files: "registry_changes/daily/*/*/*.csv.gz"
+- config_name: radar
+  data_files: "radar/daily/*/*/*.csv.gz"
 ---
 # lowdown-data
 
@@ -36,6 +38,7 @@ This repository holds the public output of the Lowdown Scanner: a daily summary 
 | `registry_changes/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | Changes in Registry declarations detected that day (from 2026-10-19) | Daily, for the previous UTC day |
 | `registry_state/snapshots/YYYY-MM-DD.csv.gz` | Full state of Registry declarations as recorded on that day | Once a month |
 | `stdio_sandbox/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | stdio sandbox runs: npm and PyPI packages that the Registry declares with `stdio` transport, installed and started once in an isolated sandbox (from 2026-10-23). Columns are listed below. | Daily, for the previous UTC day |
+| `radar/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | Radar records: facts marked by ten fixed rules about declared packages and tool definitions (from 2026-10-15). Columns are listed below. | Daily, for the UTC day before yesterday |
 | [`MANIFEST.csv`](MANIFEST.csv) | One line per archived file: `dataset`, `day`, `path`, `rows`, `bytes`, `sha256`, `written_at` | With every new file |
 | `LICENSE` | CC BY 4.0 | |
 
@@ -124,6 +127,24 @@ The Scanner covers servers with a remote endpoint. For servers that the Registry
 A row is a fact about one start under these conditions, not a rating of the package: a server that needs an API key or a network connection at start-up records that. Not included: arguments, environment variable names, tool definitions, stderr. As of 2026-12-08 the runs cover 45,931 npm versions of 20,958 packages and 14,682 PyPI versions of 6,011 packages.
 
 Terms: results published from 2026-12-08 are released under CC BY 4.0 and stay published. Results recorded after a later date may be offered under different terms; that date will be announced in advance, and files already here stay here.
+
+## Radar columns
+
+The radar reads the records above every day with ten fixed rules and writes down what deserves a second look. Rules and their exact conditions: [scanner/RADAR.md](https://github.com/PetShopBros/lowdown-proxy/blob/main/scanner/RADAR.md). One row per record. A day's file is written two days later, once the tool-definition rules have confirmed the day.
+
+| Column | Meaning |
+|---|---|
+| `day` | The UTC day the matched fact belongs to |
+| `rule_id` | `P1_npm_deprecated`, `P2_npm_not_found`, `P3_npm_release_after_dormancy`, `P4_pypi_archived`, `P5_pypi_latest_yanked`, `P6_pypi_not_found`, `P7_declared_missing_package`, `R1_first_change_after_stable`, `R2_changed_same_server_version` or `R3_tool_removed` |
+| `rule_version` | Version of the rule. Tool-definition records from 2026-12-10 are version 2: only `group_key` changed (Cloudflare Workers namespaces grouped per account) |
+| `subject_kind` | `npm`, `pypi` or `server` |
+| `subject` | Package name (PyPI normalized per PEP 503) or MCP Registry server name |
+| `group_key` | npm scope or Registry namespace shared by same-day records. A shared prefix only, not a statement that one operator made them |
+| `evidence` | JSON with the values that matched the rule: versions, day counts, tool counts, which part of the tool list changed. No hashes, remote addresses or raw text |
+
+Package rules cover npm and PyPI packages declared in the MCP Registry; tool-definition rules cover the fixed sample of 10,000 remote servers observed every day. Recorded daily since 2026-10-26; records from 2026-10-15 to 2026-10-25 were computed from existing observations when the radar started. A record is a fact under the rule, not a judgment of the package, the server or its operator, and no record does not mean nothing happened. 2,808 records as of 2026-12-08.
+
+Terms: records published from 2026-12-10 are released under CC BY 4.0 and stay published. Records made after a later date may be offered under different terms; that date will be announced in advance, and files already here stay here.
 
 ## Copies
 

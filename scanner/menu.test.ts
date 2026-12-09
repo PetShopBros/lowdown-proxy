@@ -34,7 +34,8 @@ describe('메뉴판·목록 일치', () => {
     assert.deepEqual(m.parseMenu(undefined), { ok: true, menu: null });
     assert.deepEqual(m.parseMenu('full'), { ok: true, menu: null });
     assert.deepEqual(m.parseMenu(['status', 'tools']), { ok: true, menu: 'status' });
-    assert.equal(m.parseMenu('radar').body.error, 'menu_not_available');
+    assert.deepEqual(m.parseMenu('radar'), { ok: true, menu: 'radar' }); // 2026-12-10 공개
+    assert.equal(m.parseMenu('watch').body.error, 'menu_not_available');
     assert.equal(m.parseMenu('x'.repeat(41)).body.error, 'invalid_menu');
   });
 

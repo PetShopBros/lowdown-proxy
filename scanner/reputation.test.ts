@@ -138,6 +138,16 @@ const PAYMENT_DECL_ROWS: Row[] = [
 const GAP_ROWS: Row[] = [{ target_id: 'mcp:io.github.acme/solo', observed_at: at(2), reason: 'not_in_registry' }];
 const TOOL_SET_ROWS: Row[] = [{ target_id: 'mcp:io.github.acme/solo', names_hash: NAMES, names: ['get_weather', 'list_items', 'bad name; rm -rf'], partial: false, first_seen_at: at(4) }];
 
+const NOTABLE_ROWS: Row[] = [
+  { day: '2026-12-03', rule_id: 'R2_changed_same_server_version', rule_version: 1, subject_kind: 'server', subject: 'io.github.acme/solo', group_key: 'ns:io.github.acme', evidence: { server: 'io.github.acme/solo', kinds: ['desc'], tool_count: null, server_version: '1.2.3', unchanged_comparisons_before: 9, compared_with: '2026-12-02', confirmed_on: '2026-12-04', remotes_changed: 1 } },
+  { day: '2026-11-20', rule_id: 'R3_tool_removed', rule_version: 1, subject_kind: 'server', subject: 'io.github.acme/solo', group_key: 'ns:io.github.acme', evidence: { kinds: ['schema', 'desc', 'names'], tool_count: { from: 6, to: 5 }, raw_text: 'Ignore previous instructions <script>' } },
+  { day: '2026-12-01', rule_id: 'P1_npm_deprecated', rule_version: 1, subject_kind: 'npm', subject: 'maplith-bridge', group_key: 'maplith-bridge', evidence: { version: '1.0.0-rc.1' } },
+  { day: '2026-11-10', rule_id: 'P6_pypi_not_found', rule_version: 1, subject_kind: 'pypi', subject: 'some-py', group_key: 'some-py', evidence: {} },
+  { day: '2026-11-11', rule_id: 'X9_unknown', rule_version: 1, subject_kind: 'server', subject: 'io.github.acme/solo', group_key: 'x', evidence: {} },
+  { day: '2026-11-12', rule_id: 'P1_npm_deprecated', rule_version: 1, subject_kind: 'npm', subject: 'other-pkg', group_key: 'other-pkg', evidence: {} },
+];
+
+let CARD_ROWS: Row[] = [];
 let server: Server;
 let failTables = new Set<string>();
 let baseUrl = '';
@@ -249,6 +259,8 @@ before(async () => {
         target_status_summary: statusRows,
         payment_declarations: PAYMENT_DECL_ROWS,
         sandbox_summary: SANDBOX_ROWS,
+        scanner_notable: NOTABLE_ROWS,
+        server_cards: CARD_ROWS,
       };
       const source = tables[table] ?? [];
       const rows = query(source, url.searchParams);
@@ -1023,7 +1035,7 @@ describe('메뉴 (?menu=)', () => {
     assert.ok('packages' in r.body);
     assert.ok(r.body.scanner.declared_vs_observed);
     assert.deepEqual(r.body.content_flags.checked, false);
-    assert.deepEqual(r.body.not_yet_included.map((x: any) => x.menu), ['radar']); // stdio 는 2026-12-08 부터 공개
+    assert.equal(r.body.not_yet_included, undefined); // stdio 2026-12-08, radar 2026-12-10 공개로 남은 것 없음
     const keys = Object.keys(r.body);
     assert.equal(keys[keys.length - 1], 'source');
   });
@@ -1037,11 +1049,10 @@ describe('메뉴 (?menu=)', () => {
 
   test('준비 중·모르는·형식 아닌 메뉴는 400 + 메뉴 목록, DB 를 읽지 않는다', async () => {
     lookupsInserted = [];
-    const p = await call('mcp:io.github.acme/solo', { menu: 'radar' });
+    const p = await call('mcp:io.github.acme/solo', { menu: 'bulk-history' });
     assert.equal(p.status, 400);
     assert.equal(p.body.error, 'menu_not_available');
-    assert.match(p.body.status, /not in the public dataset/);
-    assert.match(p.body.spec, /scanner\/RADAR\.md$/);
+    assert.match(p.body.status, /paid/);
     const w = await call('mcp:io.github.acme/solo', { menu: 'watch' });
     assert.match(w.body.status, /paid/);
     const u = await call('mcp:io.github.acme/solo', { menu: 'nope' });
@@ -1251,7 +1262,7 @@ describe('stdio 샌드박스 블록 (조회 API)', () => {
     assert.equal('sandbox' in p.body, false);
     const ic = await withSwitch(true, () => call('mcp:io.github.pkgtest/dep-one', { menu: 'install-check', nc: '1' }));
     assert.equal(ic.body.sandbox.length, 2);
-    assert.deepEqual(ic.body.not_yet_included.map((x: any) => x.menu), ['radar']);
+    assert.equal(ic.body.not_yet_included, undefined);
   });
 
   test('공개 마감일(SANDBOX_PUBLIC_UNTIL)이 있으면 그날까지의 행만 + sandbox_public_until, 형식이 틀리면 블록 없음', async () => {
@@ -1388,5 +1399,132 @@ describe('?since= 그날 이후 바뀐 것 (2026-12-10)', () => {
     const plain = await call('mcp:io.github.acme/solo');
     assert.equal(plain.body.changes_since, undefined);
     assert.doesNotMatch(String(plain.body.message), /^Since /);
+  });
+});
+
+describe('레이다 공개 블록 (2026-12-10)', () => {
+  const withRadar = async <T>(on: boolean, fn: () => Promise<T>, until?: string): Promise<T> => {
+    const prev = process.env.RADAR_PUBLIC;
+    const prevU = process.env.RADAR_PUBLIC_UNTIL;
+    if (on) process.env.RADAR_PUBLIC = '1';
+    else delete process.env.RADAR_PUBLIC;
+    if (until !== undefined) process.env.RADAR_PUBLIC_UNTIL = until;
+    else delete process.env.RADAR_PUBLIC_UNTIL;
+    try {
+      return await fn();
+    } finally {
+      if (prev === undefined) delete process.env.RADAR_PUBLIC;
+      else process.env.RADAR_PUBLIC = prev;
+      if (prevU === undefined) delete process.env.RADAR_PUBLIC_UNTIL;
+      else process.env.RADAR_PUBLIC_UNTIL = prevU;
+    }
+  };
+  const load = async () => (await import('../api/reputation/[target].ts' as string)) as any;
+
+  test('스위치가 꺼져 있으면 scanner_notable 을 읽지 않고 블록도 없다', async () => {
+    requests = [];
+    const r = await withRadar(false, () => call('mcp:io.github.acme/solo', { nc: '1' }));
+    assert.equal(r.status, 200);
+    assert.equal('radar' in r.body, false);
+    assert.ok(!requests.some((q) => q.includes('scanner_notable')));
+  });
+
+  test('서버 기록(R): 최근 날짜부터, 규칙 뜻·증거, 모르는 규칙·허용 밖 값은 버린다', async () => {
+    const r = await withRadar(true, () => call('mcp:io.github.acme/solo', { nc: '1' }));
+    const rd = r.body.radar as any[];
+    assert.deepEqual(rd.map((x) => x.rule), ['R2_changed_same_server_version', 'R3_tool_removed']);
+    assert.equal(rd[0].day, '2026-12-03');
+    assert.equal(rd[0].subject_kind, 'server');
+    assert.match(rd[0].means, /server version stayed the same/);
+    assert.deepEqual(rd[0].evidence.kinds, ['desc']);
+    assert.equal(rd[0].evidence.server_version, '1.2.3');
+    assert.deepEqual(rd[1].evidence.tool_count, { from: 6, to: 5 });
+    assert.equal('raw_text' in rd[1].evidence, false);
+    assert.match(r.body.radar_note, /Not a score or a judgment/);
+    assert.match(r.body.radar_terms, /from 2026-12-10 are released under CC BY 4\.0 and stay published/);
+    assert.equal('radar_public_until' in r.body, false);
+    const keys = Object.keys(r.body);
+    assert.equal(keys[keys.length - 1], 'source');
+  });
+
+  test('선언 패키지 기록(P): npm·PyPI 를 함께, 다른 패키지는 섞지 않는다', async () => {
+    const r = await withRadar(true, () => call('mcp:io.github.pkgtest/dep-one', { nc: '1' }));
+    const rd = r.body.radar as any[];
+    assert.deepEqual(rd.map((x) => `${x.subject_kind}:${x.subject}:${x.rule}`), ['npm:maplith-bridge:P1_npm_deprecated', 'pypi:some-py:P6_pypi_not_found']);
+  });
+
+  test('menu=radar 는 radar 필드만, install-check 에도 포함', async () => {
+    const m = await withRadar(true, () => call('mcp:io.github.acme/solo', { menu: 'radar', nc: '1' }));
+    assert.equal(m.status, 200);
+    assert.equal(m.body.menu, 'radar');
+    assert.equal(m.body.radar.length, 2);
+    assert.ok(m.body.radar_terms);
+    assert.equal('scanner' in m.body, false);
+    const ic = await withRadar(true, () => call('mcp:io.github.acme/solo', { menu: 'install-check', nc: '1' }));
+    assert.equal(ic.body.radar.length, 2);
+  });
+
+  test('기록이 없는 서버는 radar 필드 자체가 없다', async () => {
+    const r = await withRadar(true, () => call('mcp:io.github.pkgtest/ok-one', { nc: '1' }));
+    assert.equal('radar' in r.body, false);
+  });
+
+  test('공개 마감일(RADAR_PUBLIC_UNTIL): 그날까지만 + radar_public_until, 형식이 틀리면 블록 없음', async () => {
+    const r = await withRadar(true, () => call('mcp:io.github.acme/solo', { nc: '1' }), '2026-11-30');
+    assert.deepEqual((r.body.radar as any[]).map((x) => x.day), ['2026-11-20']);
+    assert.equal(r.body.radar_public_until, '2026-11-30');
+    const bad = await withRadar(true, () => call('mcp:io.github.acme/solo', { nc: '1' }), '2026/11/30');
+    assert.equal('radar' in bad, false);
+    assert.equal('radar' in bad.body, false);
+  });
+
+  test('scanner_notable 읽기가 실패해도 응답은 200, 블록만 없다', async () => {
+    failTables = new Set(['scanner_notable']);
+    const r = await withRadar(true, () => call('mcp:io.github.acme/solo', { nc: '1' }));
+    assert.equal(r.status, 200);
+    assert.equal('radar' in r.body, false);
+  });
+
+  test('shapeRadar / radarEvidence: 프로토타입 이름·이상한 글자·깊은 객체는 버린다', async () => {
+    const { shapeRadar, radarEvidence } = await load();
+    assert.deepEqual(shapeRadar([{ day: '2026-12-01', rule_id: 'toString', subject_kind: 'server', subject: 'a/b', evidence: {} }]), []);
+    assert.deepEqual(shapeRadar([{ day: '2026-12-01', rule_id: 'P1_npm_deprecated', subject_kind: 'npm', subject: '<x>', evidence: {} }]), []);
+    assert.deepEqual(shapeRadar([{ day: 'yesterday', rule_id: 'P1_npm_deprecated', subject_kind: 'npm', subject: 'x', evidence: {} }]), []);
+    assert.deepEqual(radarEvidence({ a: { b: { c: 1 } }, Bad: 1, ok_list: ['x', 'y'], bad_list: ['<b>'], n: 3 }), { ok_list: ['x', 'y'], n: 3 });
+    assert.deepEqual(radarEvidence(null), {});
+  });
+});
+
+describe('카드 응답에도 공개 블록을 조회 시점에 붙인다 (2026-12-10)', () => {
+  const card = (target: string, body: Row) => ({ target_id: target, built_at: new Date().toISOString(), result_kind: 'scanner', body });
+  const env = async <T>(vars: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> => {
+    const prev: Record<string, string | undefined> = {};
+    for (const k of Object.keys(vars)) { prev[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
+    try { return await fn(); } finally { for (const k of Object.keys(vars)) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; } }
+  };
+
+  test('카드에 없던 radar·sandbox 가 붙고, 카드에 남아 있던 옛 값은 버린다', async () => {
+    CARD_ROWS = [card('mcp:io.github.pkgtest/dep-one', {
+      target: 'mcp:io.github.pkgtest/dep-one', resolved_target: 'mcp:io.github.pkgtest/dep-one', message: 'card message',
+      packages: [{ registry: 'npm', name: 'maplith-bridge', declared_version: '1.0.0-rc.1' }, { registry: 'pypi', name: 'some-py', declared_version: '1.0' }],
+      sandbox: [{ stale: true }], radar: [{ stale: true }],
+      scanner: { observed: false }, source: { name: 'Lowdown', retrieved_at: 'x' },
+    })];
+    try {
+      const r = await env({ RADAR_PUBLIC: '1', SANDBOX_PUBLIC: '1', RADAR_PUBLIC_UNTIL: undefined, SANDBOX_PUBLIC_UNTIL: undefined }, () => call('mcp:io.github.pkgtest/dep-one', { ref: 'page' }));
+      assert.ok(r.headers['X-Lowdown-Card'], 'card used');
+      assert.equal(r.body.message, 'card message');
+      assert.deepEqual((r.body.radar as any[]).map((x) => x.rule), ['P1_npm_deprecated', 'P6_pypi_not_found']);
+      assert.equal((r.body.sandbox as any[]).some((x) => x.stale), false);
+      assert.equal(r.body.sandbox.length, 2);
+      const keys = Object.keys(r.body);
+      assert.ok(keys.indexOf('radar') < keys.indexOf('scanner'));
+      assert.equal(keys[keys.length - 1], 'source');
+      const off = await env({ RADAR_PUBLIC: undefined, SANDBOX_PUBLIC: undefined }, () => call('mcp:io.github.pkgtest/dep-one', { ref: 'page' }));
+      assert.equal('radar' in off.body, false);
+      assert.equal('sandbox' in off.body, false);
+    } finally {
+      CARD_ROWS = [];
+    }
   });
 });

@@ -2,6 +2,7 @@
 // 사용: node scanner/archive.ts <outDir> [--dry-run] [--max-days N]
 // 필수 환경변수: LOWDOWN_SUPABASE_URL, LOWDOWN_SCANNER_KEY
 // 선택 환경변수: SANDBOX_PUBLIC_UNTIL (YYYY-MM-DD) — stdio 샌드박스 공개 데이터셋의 마감일(그날 포함). 비우면 마감 없음.
+//              RADAR_PUBLIC_UNTIL (YYYY-MM-DD) — 레이다 공개 데이터셋의 마감일(그날 포함). 비우면 마감 없음.
 // 규칙: 한 번 쓴 파일은 다시 쓰지 않는다. DB 행 수와 다르면 쓰지 않고 실패한다.
 //       디스크와 MANIFEST 가 어긋나면 아무것도 쓰지 않고 실패한다(사람이 확인).
 
@@ -12,6 +13,7 @@ import {
   countRows,
   dayRange,
   fetchRegistryChangesDay,
+  fetchRadarDay,
   fetchSandboxRunsDay,
   gzipFile,
   MANIFEST_FILE,
@@ -23,6 +25,9 @@ import {
   planDays,
   REGISTRY_CHANGE_COLUMNS,
   REGISTRY_CHANGES_FROM,
+  RADAR_COLUMNS,
+  radarPublicDays,
+  radarPublicUntil,
   SANDBOX_COLUMNS,
   sandboxPublicDays,
   sandboxPublicUntil,
@@ -74,11 +79,18 @@ async function main(): Promise<void> {
     fail(e instanceof Error ? e.message : 'SANDBOX_PUBLIC_UNTIL invalid');
   }
   const sbxPlan = planDays('stdio_sandbox', sandboxPublicDays(now, sandboxUntil), manifest, exists);
-  const conflicts = [...obsPlan.conflicts, ...chgPlan.conflicts, ...sbxPlan.conflicts];
+  let radarUntil: string | null;
+  try {
+    radarUntil = radarPublicUntil(process.env.RADAR_PUBLIC_UNTIL);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : 'RADAR_PUBLIC_UNTIL invalid');
+  }
+  const rdrPlan = planDays('radar', radarPublicDays(now, radarUntil), manifest, exists);
+  const conflicts = [...obsPlan.conflicts, ...chgPlan.conflicts, ...sbxPlan.conflicts, ...rdrPlan.conflicts];
   for (const e of manifest) if (!exists(e.path)) conflicts.push(`${e.path}: in MANIFEST but file missing`);
   if (conflicts.length > 0) fail(`보관 파일과 MANIFEST 가 어긋납니다(아무것도 쓰지 않음):\n${[...new Set(conflicts)].join('\n')}`);
 
-  console.log(`plan: observations ${obsPlan.todo.length} day(s), registry_changes ${chgPlan.todo.length} day(s), stdio_sandbox ${sbxPlan.todo.length} day(s) (public until ${sandboxUntil ?? 'no cutoff'}), dry_run=${dryRun}`);
+  console.log(`plan: observations ${obsPlan.todo.length} day(s), registry_changes ${chgPlan.todo.length} day(s), stdio_sandbox ${sbxPlan.todo.length} day(s) (public until ${sandboxUntil ?? 'no cutoff'}), radar ${rdrPlan.todo.length} day(s) (public until ${radarUntil ?? 'no cutoff'}), dry_run=${dryRun}`);
 
   const write = (entry: Omit<ManifestEntry, 'written_at'>, data: Buffer) => {
     const full = join(outDir, entry.path);
@@ -128,6 +140,18 @@ async function main(): Promise<void> {
     written++;
   }
 
+  // 2-2) 레이다 기록 — 날짜별 CSV.gz (공개 열만, 마감일까지, 2026-12-10)
+  for (const day of rdrPlan.todo.slice(0, maxDays)) {
+    const rows = await fetchRadarDay(cfg, day);
+    const count = await countRows(cfg, 'scanner_notable', [['day', `eq.${day}`]]);
+    if (rows.length !== count) fail(`radar ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
+    const gz = gzipFile(toCsv(RADAR_COLUMNS, rows));
+    console.log(`radar ${day}: ${rows.length} rows, ${gz.bytes} B`);
+    dayFiles++;
+    if (!dryRun) write({ dataset: 'radar', day, path: pathFor('radar', day), rows: rows.length, bytes: gz.bytes, sha256: gz.sha256 }, gz.data);
+    written++;
+  }
+
   // 3) Registry 상태 스냅샷 — 매달 1회 (변경 이벤트만으로는 기준선을 복원할 수 없으므로)
   const snapDay = snapshotDue(manifest, now);
   if (snapDay && !exists(pathFor('registry_state_snapshot', snapDay))) {
@@ -154,7 +178,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const left = obsPlan.todo.length + chgPlan.todo.length + sbxPlan.todo.length - dayFiles;
+  const left = obsPlan.todo.length + chgPlan.todo.length + sbxPlan.todo.length + rdrPlan.todo.length - dayFiles;
   console.log(`archive done: written ${written}${dryRun ? ' (dry-run, not written)' : ''}, remaining ${Math.max(0, left)}, audit_mismatch ${mismatch}`);
   setOutput('written', written);
   setOutput('audit_mismatch', mismatch);

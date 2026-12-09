@@ -61,6 +61,7 @@
                 "packages",
                 "stdio",
                 "tools",
+                "radar",
                 "declared-vs-observed",
                 "content-flags",
                 "tool-list",
@@ -1510,6 +1511,71 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "radar": {
+                      "type": "array",
+                      "description": "Records written by fixed rules (scanner/RADAR.md) about this server (R1–R3) and the npm and PyPI packages it declares (P1–P7), newest first, at most 60. Present only when there is at least one record. Not a score or a judgment.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "day": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "rule": {
+                            "type": "string",
+                            "enum": [
+                              "P1_npm_deprecated",
+                              "P2_npm_not_found",
+                              "P3_npm_release_after_dormancy",
+                              "P4_pypi_archived",
+                              "P5_pypi_latest_yanked",
+                              "P6_pypi_not_found",
+                              "P7_declared_missing_package",
+                              "R1_first_change_after_stable",
+                              "R2_changed_same_server_version",
+                              "R3_tool_removed"
+                            ]
+                          },
+                          "rule_version": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "subject_kind": {
+                            "type": "string",
+                            "enum": [
+                              "server",
+                              "npm",
+                              "pypi"
+                            ]
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "means": {
+                            "type": "string",
+                            "description": "What the rule records, in one sentence."
+                          },
+                          "evidence": {
+                            "type": "object",
+                            "description": "The values that matched the rule: versions, day counts, tool counts, the kinds of change. No hashes, remote addresses or raw text."
+                          }
+                        }
+                      }
+                    },
+                    "radar_note": {
+                      "type": "string"
+                    },
+                    "radar_terms": {
+                      "type": "string",
+                      "description": "Radar records published from 2026-12-10 are released under CC BY 4.0 and stay published; records made after a later date may be offered under different terms, announced in advance."
+                    },
+                    "radar_public_until": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "Present only when a publication end date is set; records after it are not included."
                     }
                   }
                 }

@@ -53,7 +53,7 @@ export const INSTRUCTIONS =
   "Lowdown records dated facts about public MCP servers: daily initialize/tools/list checks, MCP Registry declarations, " +
   "npm/PyPI package state and observed tool-definition changes. " +
   "When a user asks whether to install, add, connect or trust an MCP server, use get_lowdown with its name. " +
-  "Menus for get_lowdown: 'install-check' (status, payment terms, packages, stdio sandbox start of declared packages, declared vs observed, content flags), 'change-watch' (what changed recently), " +
+  "Menus for get_lowdown: 'install-check' (status, payment terms, packages, stdio sandbox start of declared packages, radar records from fixed rules, declared vs observed, content flags), 'change-watch' (what changed recently), " +
   `or one part: ${MENU_DISHES.join(", ")}; omit for everything. ` +
   "When no name is known yet, use find_servers to list servers by what they do (does, e.g. 'postgres') or by observed facts (for example servers that answered without credentials, sorted by tool count). " +
   "Full menu card: https://lowdown-proxy.vercel.app/menu.json. " +

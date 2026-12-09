@@ -604,8 +604,8 @@ export const SECTIONS: MonthlyData['sections'] = {
     reproducible: true,
   },
   private: {
-    basis: 'Radar rules (scanner/RADAR.md) recorded in the month; stdio sandbox state since the first runs on 2026-10-23 (sandbox/README.md). Totals only.',
-    reproducible: false,
+    basis: 'Radar rules (scanner/RADAR.md) recorded in the month; stdio sandbox state since the first runs on 2026-10-23 (sandbox/README.md). Totals here; per-record data in the public `radar` and `stdio_sandbox` datasets.',
+    reproducible: true,
   },
 };
 
@@ -832,7 +832,7 @@ export function renderMonthly(d: MonthlyData): string {
     '',
     meta('packages', d),
     '',
-    '## 6. Private observations (totals only)',
+    '## 6. Radar and stdio sandbox (totals)',
     '',
     TODO,
     '',
@@ -842,7 +842,7 @@ export function renderMonthly(d: MonthlyData): string {
     `- Declared-package facts recorded by the radar rules (P1–P7): ${n(radarPackages)}.`,
     `- stdio sandbox: ${n(c.sandbox.versions)} package versions run; ${pct(c.sandbox.ok, c.sandbox.versions)} answered \`tools/list\` on their last run.`,
     '',
-    'Per-server results are not published. To ask about access, open an issue: https://github.com/PetShopBros/lowdown-proxy/issues',
+    'Per-server results: radar records with `menu=radar` and the `radar` dataset (public since 2026-12-10), stdio sandbox results with `menu=stdio` and the `stdio_sandbox` dataset (public since 2026-12-08). Behavior observations from the sandbox are not published.',
     '',
     meta('private', d),
     '',
@@ -905,7 +905,7 @@ export const RECORDS_SECTION: readonly string[] = [
       ['Declared npm and PyPI packages: deprecated, yanked, archived or quarantined, 404, checked daily from public metadata.', 'Per server; not in the dataset', 'menu `packages`; lookup by `npm:` or `pypi:` name'],
       ['Payment conditions: HTTP 402 at `initialize` or `tools/list` with stated x402, MPP or L402 terms, and payment support declared in a server card or an ERC-8004 registration file. Lowdown does not pay.', 'Per server', 'menu `payment`'],
       ['Interactions reported by agents and by the `lowdown-proxy` stdio proxy. Kept apart from observations and not verified by Lowdown.', 'Per server', 'menu `agent-reports`; `compare_tools`'],
-      ['Radar: rule-based facts about declared packages (P1–P7) and tool definitions (R1–R3), since 2026-10-26.', 'Rules yes, results no (totals in section 6)', 'rules: scanner/RADAR.md (section 7)'],
+      ['Radar: rule-based facts about declared packages (P1–P7) and tool definitions (R1–R3), recorded daily since 2026-10-26 (earlier records computed from existing observations, from 2026-10-15).', 'Yes, daily dataset since 2026-12-10 (`radar`, every record from 2026-10-15); per server, its records and those of its declared packages', 'menu `radar`; dataset `radar`; rules: scanner/RADAR.md (section 7)'],
       ['stdio sandbox: declared packages installed in isolation and checked with `initialize` and `tools/list` over stdio, since 2026-10-23.', 'Yes, daily dataset since 2026-12-08 (`stdio_sandbox`, every run from 2026-10-23); per server, the latest run per package version', 'menu `stdio`; dataset `stdio_sandbox`; method: sandbox/README.md (section 7)'],
     ],
   ),

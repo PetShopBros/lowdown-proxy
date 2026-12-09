@@ -153,3 +153,15 @@ describe('관찰 읽기', () => {
     assert.equal(u.searchParams.get('observed_at'), 'gte.2026-10-09T00:00:01Z');
   });
 });
+
+describe('묶음 키·rule_version (2026-12-10 레이다 공개)', () => {
+  test('dev.workers.<계정>.<앱> 은 계정 단위로, 나머지는 네임스페이스 그대로', async () => {
+    const { toolsGroupKey, TOOLS_RULE_VERSION } = await import('./notable-tools-lib.ts');
+    assert.equal(toolsGroupKey('dev.workers.panda198271.weather'), 'ns:dev.workers.panda198271');
+    assert.equal(toolsGroupKey('dev.workers.Panda198271.x'), 'ns:dev.workers.panda198271');
+    assert.equal(toolsGroupKey('dev.workers.solo'), 'ns:dev.workers.solo');
+    assert.equal(toolsGroupKey('io.github.acme'), 'ns:io.github.acme');
+    assert.equal(toolsGroupKey('uk.co.example'), 'ns:uk.co.example');
+    assert.equal(TOOLS_RULE_VERSION, 2);
+  });
+});

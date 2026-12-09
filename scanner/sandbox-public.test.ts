@@ -141,14 +141,14 @@ describe('응답 필드·메뉴', () => {
     assert.equal(p.packages_note, 'pn');
   });
 
-  test('applyMenu install-check: sandbox 를 싣고, 준비 중 안내에는 radar 만 남는다', async () => {
+  test('applyMenu install-check: sandbox 를 싣고, 준비 중 안내는 없다(radar 2026-12-10 공개)', async () => {
     const { applyMenu } = await load();
     const withSb = applyMenu({ target: 't', sandbox: [{ registry: 'npm' }], sandbox_note: 'sn', sandbox_terms: 'st' }, 'install-check');
     assert.deepEqual(withSb.sandbox, [{ registry: 'npm' }]);
-    assert.deepEqual((withSb.not_yet_included as Array<{ menu: string }>).map((x) => x.menu), ['radar']);
+    assert.equal(withSb.not_yet_included, undefined);
     const without = applyMenu({ target: 't' }, 'install-check');
     assert.equal('sandbox' in without, false);
-    assert.deepEqual((without.not_yet_included as Array<{ menu: string }>).map((x) => x.menu), ['radar']);
+    assert.equal(without.not_yet_included, undefined);
   });
 
   test('applyMenu stdio: 결과가 없는 서버는 sandbox 필드 자체가 없다(빈 배열로 만들지 않음)', async () => {

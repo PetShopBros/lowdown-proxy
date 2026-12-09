@@ -241,3 +241,53 @@ describe('날짜별 보관 — stdio 샌드박스', () => {
     assert.equal(csv, `${SANDBOX_COLUMNS.join(',')}\n`);
   });
 });
+
+describe('레이다 기록 데이터셋 (2026-12-10)', () => {
+  test('경로·MANIFEST: radar 는 알려진 데이터셋', async () => {
+    assert.equal(pathFor('radar', '2026-12-08'), 'radar/daily/2026/12/2026-12-08.csv.gz');
+    const text = serializeManifest([entry({ dataset: 'radar', day: '2026-10-15', path: 'radar/daily/2026/10/2026-10-15.csv.gz', rows: 3 })]);
+    assert.equal(parseManifest(text)[0]!.dataset, 'radar');
+  });
+
+  test('공개할 날: 10/15 부터 오늘-2 까지(R 확정이 하루 늦음), 마감일까지, 형식이 틀리면 예외', async () => {
+    const { radarPublicUntil, radarPublicDays, RADAR_LAG_DAYS } = await import('./archive-lib.ts');
+    assert.equal(RADAR_LAG_DAYS, 2);
+    assert.equal(radarPublicUntil(undefined), null);
+    assert.equal(radarPublicUntil('2027-02-28'), '2027-02-28');
+    assert.throws(() => radarPublicUntil('2027/02/28'), /RADAR_PUBLIC_UNTIL must be YYYY-MM-DD/);
+    const now = new Date('2026-10-19T00:43:00Z');
+    assert.deepEqual(radarPublicDays(now, null), ['2026-10-15', '2026-10-16', '2026-10-17']);
+    assert.deepEqual(radarPublicDays(now, '2026-10-15'), ['2026-10-15']);
+    assert.deepEqual(radarPublicDays(new Date('2026-10-16T12:00:00Z'), null), []);
+  });
+
+  test('공개 행: 열 7개, evidence 는 키 정렬 JSON 문자열, id·published 없음', async () => {
+    const { toRadarRow, RADAR_COLUMNS } = await import('./archive-lib.ts');
+    const row = toRadarRow({ id: 9, published: false, created_at: 'x', day: '2026-12-01', rule_id: 'R2_changed_same_server_version', rule_version: 2, subject_kind: 'server', subject: 'io.github.a/b', group_key: 'ns:io.github.a', evidence: { server_version: '1.0', kinds: ['desc'], tool_count: { to: 3, from: 4 } } });
+    assert.deepEqual(Object.keys(row), [...RADAR_COLUMNS]);
+    assert.equal(row.evidence, '{"kinds":["desc"],"server_version":"1.0","tool_count":{"from":4,"to":3}}');
+    const csv = toCsv(RADAR_COLUMNS, [row]);
+    assert.match(csv, /^day,rule_id,rule_version,subject_kind,subject,group_key,evidence\n2026-12-01,R2_changed_same_server_version,2,server,io\.github\.a\/b,ns:io\.github\.a,"\{""kinds""/);
+  });
+
+  test('하루치 읽기: day=eq, id 순 페이지, 실패는 예외', async () => {
+    const { fetchRadarDay } = await import('./archive-lib.ts');
+    const urls: string[] = [];
+    let n = 0;
+    const fetchImpl = (async (u: string) => {
+      urls.push(u);
+      n++;
+      const page = n === 1 ? [{ id: 1, day: '2026-12-01', rule_id: 'P1_npm_deprecated', rule_version: 1, subject_kind: 'npm', subject: 'x', group_key: 'x', evidence: {} }] : [];
+      return new Response(JSON.stringify(page), { status: 200 });
+    }) as unknown as typeof fetch;
+    const rows = await fetchRadarDay(cfg, '2026-12-01', { fetchImpl, pageSize: 1 });
+    assert.equal(rows.length, 1);
+    const u = new URL(urls[0]!);
+    assert.equal(u.pathname, '/rest/v1/scanner_notable');
+    assert.equal(u.searchParams.get('day'), 'eq.2026-12-01');
+    assert.equal(u.searchParams.get('order'), 'id.asc');
+    assert.doesNotMatch(u.searchParams.get('select')!, /published|created_at/);
+    const err = (async () => new Response('no', { status: 401 })) as unknown as typeof fetch;
+    await assert.rejects(fetchRadarDay(cfg, '2026-12-01', { fetchImpl: err }), /HTTP 401/);
+  });
+});

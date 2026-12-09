@@ -69,6 +69,8 @@ jobs:
           # stdio 샌드박스 공개 마감일(2026-12-08, 유료 전환용). 저장소 변수(Settings → Variables)가 없으면 빈 값 = 마감 없음.
           # Vercel 의 같은 이름 환경변수와 같은 날짜를 넣는다(scanner/archive-lib.ts sandboxPublicUntil).
           SANDBOX_PUBLIC_UNTIL: ${{ vars.SANDBOX_PUBLIC_UNTIL }}
+          # 레이다 공개 마감일(2026-12-10, 같은 방식). Vercel 의 RADAR_PUBLIC_UNTIL 과 같은 날짜(scanner/archive-lib.ts radarPublicUntil).
+          RADAR_PUBLIC_UNTIL: ${{ vars.RADAR_PUBLIC_UNTIL }}
 
       - name: Monthly Parquet (closed months)
         run: python scanner/archive_parquet.py data-repo ${{ inputs.dry_run && '--dry-run' || '' }}

@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-10, radar records are public)
+- **Radar records are now part of the public record.** Ten fixed rules ([scanner/RADAR.md](./scanner/RADAR.md)) read Lowdown's daily records and mark facts worth a second look: npm and PyPI packages declared in the MCP Registry that became deprecated, yanked, archived or 404, a new release after at least 180 days without one, a newly declared package that already returned 404 (P1–P7), and tool definitions that changed after at least 7 unchanged comparisons with or without a server version change, or lost tools (R1–R3, fixed sample of 10,000 servers). 2,808 records from 2026-10-15 to 2026-12-08; recorded daily since 2026-10-26 with no missing day.
+- `GET /api/reputation/{target}`: new fields `radar` (per record: `day`, `rule`, `rule_version`, `subject_kind`, `subject`, `means`, `evidence`), `radar_note`, `radar_terms`, and `radar_public_until` when a cut-off is set. New menu `radar`; `install-check` now includes it, and `not_yet_included` is gone because nothing is pending.
+- Server pages: a "Did a fixed rule mark something? (radar)" section, a line in "At a glance", a `radar` part (`?menu=radar`), and `checks.radar` in the evidence snapshot (radar left the `not_checked` list).
+- Daily dataset in [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data): `radar/daily/YYYY/MM/YYYY-MM-DD.csv.gz`, one row per record, from 2026-10-15, written two days after the day; listed in `MANIFEST.csv`, signed daily, copied to Hugging Face.
+- Terms: records published from 2026-12-10 are released under CC BY 4.0 and stay published; records made after a later date may be offered under different terms, announced in advance. Switches, as for the stdio sandbox: `RADAR_PUBLIC=1` (Vercel) and `RADAR_PUBLIC_UNTIL` (Vercel and the backup workflow).
+- Tool-definition rules `rule_version` 2: `group_key` groups Cloudflare Workers namespaces (`dev.workers.<account>.<app>`) per account. Conditions unchanged; version 1 records stay as they were.
+
+### Fixed (2026-12-10, prebuilt server cards)
+- Lookups answered from a prebuilt server card (most `mcp:` lookups and server pages) did not carry the stdio sandbox block, because cards are built outside Vercel where the publication switch is not set. The sandbox and radar blocks are now added when the card is served, with the same switches and cut-off dates as a live lookup.
+
 ### Added (2026-12-10, "what changed since a day?")
 - `GET /api/reputation/{target}?since=…` answers whether the tool definitions changed since a day. `since` takes a date (`YYYY-MM-DD`, UTC) or `7d`, `30d`, `90d`, `first`. The first sentence (`message`) now starts with the answer, for example: "Since 2026-11-15 (24 days observed): tool definitions changed on 1 day. 2026-11-28: added `export_pdf`, version 1.4.0 → 1.5.0."
 - New block `changes_since` (only with `since`), right after `message` and kept by every `menu`: `observed_days`, `change_days`, `unchanged` (null when nothing could be compared), and `events` per day and remote — `kinds` (`schema_changed`, `description_changed`, `tool_names_changed`), `server_version` (`same`, `unknown` or `{from, to}`), `tool_count`, `names_added`, `names_removed`, `compared_with`. Each day is compared with the previous observation from the same remote, including the last one before the since day.
