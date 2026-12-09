@@ -46,6 +46,58 @@ export const esc = (v: unknown): string =>
 const int = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : null);
 const day = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 export const pagePath = (name: string) => `/servers/${name}`;
+
+// ── 그날 이후 바뀐 것 (?since=, 2026-12-10 이반 승인) ─────────────────────
+// 조회 API 의 ?since= 를 그대로 넘기고, 받은 changes_since 를 그리기만 한다(계산은 api/reputation/[target].ts parseSince·changesSince).
+// 관측이 하루 단위라 날짜만(시간 없음). 달력은 브라우저 기본 <input type="date">, 스크립트 없음.
+export const SINCE_FLOOR_DAY = "2026-10-21"; // [target].ts SINCE_FLOOR 와 같은 값
+const SINCE_PRESETS: Array<[string, string]> = [["7d", "Last 7 days"], ["30d", "Last 30 days"], ["first", "From the first comparison"]];
+/** 쿼리 값 → API 에 넘길 since(형식만 거른다). 없거나 모양이 틀리면 null. */
+export function sinceOf(raw: unknown): string | null {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof v !== "string") return null;
+  const s = v.trim().toLowerCase();
+  return /^(\d{4}-\d{2}-\d{2}|7d|30d|90d|first)$/.test(s) ? s : null;
+}
+/** 서버 페이지의 "Changed since" 줄: 버튼 셋 + 날짜 고르기. 고른 값이 있으면 그 단추를 표시. */
+export function sinceControls(action: string, current: string | null, today: string): string {
+  const btn = ([v, label]: [string, string]) =>
+    v === current ? `<strong>${esc(label)}</strong>` : `<a href="${esc(`${action}?since=${v}`)}#changed-since">${esc(label)}</a>`;
+  const dateVal = current && /^\d{4}-\d{2}-\d{2}$/.test(current) ? current : "";
+  return (
+    `<form class="since" action="${esc(action)}" method="get">` +
+    `<p><span>Changed since:</span> ${SINCE_PRESETS.map(btn).join(" · ")} · ` +
+    `<label for="since-day">or a day</label> <input id="since-day" name="since" type="date" min="${SINCE_FLOOR_DAY}" max="${esc(today)}" value="${esc(dateVal)}"> ` +
+    `<button type="submit">Show</button></p>` +
+    `<p class="muted">Observed once a day (UTC), so there is no time of day. Tool definitions are compared from ${SINCE_FLOOR_DAY}.</p></form>`
+  );
+}
+/** changes_since 블록 → HTML. 블록이 없으면 빈 문자열. */
+export function sinceResult(cs: unknown): string {
+  if (!cs || typeof cs !== "object") return "";
+  const c = cs as Record<string, any>;
+  const since = day(c.since);
+  if (!since) return "";
+  const out: string[] = [`<h3>What changed since ${esc(since)}?</h3>`];
+  if (typeof c.since_note === "string") out.push(`<p class="muted">${esc(c.since_note)}</p>`);
+  if (typeof c.message === "string") out.push(`<p><strong>${esc(c.message)}</strong></p>`);
+  const events = Array.isArray(c.events) ? c.events : [];
+  if (events.length > 0) {
+    const items = events.map((e: any) => {
+      const kinds = (Array.isArray(e.kinds) ? e.kinds : []).map((k: string) => KIND_TEXT[k]).filter(Boolean).join(", ");
+      const added = Array.isArray(e.names_added) && e.names_added.length ? `; added ${e.names_added.map((n: unknown) => `<code>${esc(n)}</code>`).join(", ")}` : "";
+      const removed = Array.isArray(e.names_removed) && e.names_removed.length ? `; removed ${e.names_removed.map((n: unknown) => `<code>${esc(n)}</code>`).join(", ")}` : "";
+      const tc = e.tool_count && int(e.tool_count.from) !== null ? `; tool count ${esc(int(e.tool_count.from))} → ${esc(int(e.tool_count.to))}` : "";
+      const v = e.server_version === "same" ? "server version unchanged" : e.server_version === "unknown" ? "server version not readable" : e.server_version && typeof e.server_version === "object" ? `server version ${esc(e.server_version.from)} → ${esc(e.server_version.to)}` : "";
+      const host = typeof e.remote_host === "string" ? ` (${esc(e.remote_host)})` : "";
+      return `<li><strong>${esc(day(e.day))}</strong>${host}: ${esc(kinds || "changed")}${added}${removed}${tc}${v ? `; ${v}` : ""}</li>`;
+    });
+    out.push(`<ul>${items.join("")}</ul>`);
+  }
+  if (typeof c.note === "string") out.push(`<p class="muted">${esc(c.note)}</p>`);
+  return out.join("");
+}
+
 // README 배지 주소는 전용 도메인(2026-11-24 이반 결정). api/badge.ts 의 BADGE_SITE 와 같은 값.
 export const BADGE_SITE = "https://lowdown.art2meta.com";
 // 운영자 리포트 요청 창구(2026-11-25). 이슈 템플릿은 lowdown-proxy 저장소(.github/ISSUE_TEMPLATE/operator-report.yml).
@@ -420,13 +472,14 @@ export function operatorBox(name: string, sent: "ok" | "error" | "contact" | nul
   );
 }
 
-export function renderServerPage(name: string, j: Record<string, any>, opts: { interest?: boolean; sent?: "ok" | "error" | "contact" | null } = {}): { html: string; noindex: boolean } | null {
+export function renderServerPage(name: string, j: Record<string, any>, opts: { interest?: boolean; sent?: "ok" | "error" | "contact" | null; since?: string | null; today?: string } = {}): { html: string; noindex: boolean } | null {
   const st = j.status && typeof j.status === "object" ? j.status : null;
   const reg = j.registry && typeof j.registry === "object" ? j.registry : null;
   const inRegistry = reg && (reg.listed === true || reg.removed_at);
   if (!st && !inRegistry) return null;
   const sc = j.scanner && typeof j.scanner === "object" ? j.scanner : null;
-  const noindex = !st; // 관찰 기록이 없는 서버는 내용이 빈약하므로 색인에서 뺀다
+  // 관찰 기록이 없는 서버는 내용이 빈약하므로 색인에서 뺀다. ?since= 화면은 같은 기록의 다른 보기라 색인하지 않는다(canonical 은 기본 페이지).
+  const noindex = !st || Boolean(opts.since);
   const message = typeof j.message === "string" ? j.message : "";
   const canonical = `${SITE}${pagePath(name)}`;
   const parts: string[] = [];
@@ -450,6 +503,11 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
 
   // 한눈에 보기 (2026-11-27): 첫 화면에. 관찰 기록이 있는 서버만. 바로 아래 변경 알림 관심 버튼.
   parts.push(atAGlance(j));
+  // 그날 이후 바뀐 것 (2026-12-10): 관찰 기록이 있는 서버만. 단추·날짜는 링크·폼이라 스크립트 없이 사람·AI 모두 따라간다.
+  if (st) {
+    const today = opts.today ?? new Date().toISOString().slice(0, 10);
+    parts.push(`<section id="changed-since"><h2>Has it changed since a day you choose?</h2>${sinceControls(pagePath(name), opts.since ?? null, today)}${sinceResult(j.changes_since)}</section>`);
+  }
   if (st) parts.push(interestBlock(name, opts.interest === true, `${canonical}/feed.xml`));
 
   // 응답하는가
@@ -1233,18 +1291,24 @@ export function planSearch(raw: unknown): SearchPlan {
   return { kind: "bad" };
 }
 
-export function searchForm(value = ""): string {
+export function searchForm(value = "", since: string | null = null, today: string = new Date().toISOString().slice(0, 10)): string {
+  // 날짜 칸 (2026-12-10): 비워 두면 지금과 같은 검색. 고르면 서버 페이지가 그날 이후 바뀐 것을 먼저 보여 준다(?since=).
+  const dateVal = since && /^\d{4}-\d{2}-\d{2}$/.test(since) ? since : "";
   return (
     `<form class="search" action="/search" method="get" role="search">` +
     `<label for="lowdown-q">Find a server</label>` +
     `<input id="lowdown-q" name="q" type="search" value="${esc(value)}" maxlength="100" placeholder="io.github.user/server or postgres" autocomplete="off">` +
+    `<label for="lowdown-since">Changed since (optional)</label>` +
+    `<input id="lowdown-since" name="since" type="date" min="${SINCE_FLOOR_DAY}" max="${esc(today)}" value="${esc(dateVal)}">` +
     `<button type="submit">Search</button></form>` +
-    `<p class="muted">A full Registry name (namespace/name) opens its page. One to three words match Registry names and observed tool names.</p>`
+    `<p class="muted">A full Registry name (namespace/name) opens its page. One to three words match Registry names and observed tool names. ` +
+    `With a day, each server page opens with what changed in its tool definitions since then (observed once a day, UTC).</p>`
   );
 }
 
-export function renderSearch(input: string, plan: SearchPlan, found: { total: number | null; results: unknown[] } | null): string {
-  const parts: string[] = [`<h1>Find an MCP server</h1>`, searchForm(input)];
+export function renderSearch(input: string, plan: SearchPlan, found: { total: number | null; results: unknown[] } | null, since: string | null = null): string {
+  const parts: string[] = [`<h1>Find an MCP server</h1>`, searchForm(input, since)];
+  const link = (n: string) => (since ? `${pagePath(n)}?since=${since}#changed-since` : pagePath(n));
   if (plan.kind === "empty") {
     parts.push(`<p>Type a Registry name (for example <code>io.github.user/server</code>) or what the server does (for example <code>postgres</code>).</p>`);
   } else if (plan.kind === "bad" || !found) {
@@ -1259,7 +1323,7 @@ export function renderSearch(input: string, plan: SearchPlan, found: { total: nu
         const st = typeof r.state === "string" ? STATE_TEXT[r.state] ?? "" : "";
         const what = st || (d ? "last checked" : "no check recorded");
         const tools = typeof r.tool_count === "number" && Number.isInteger(r.tool_count) ? `, ${r.tool_count} tools` : "";
-        return `<li><a href="${esc(pagePath(n))}">${esc(n)}</a> <span class="muted">${esc(what)}${d ? `, ${esc(d)}` : ""}${esc(tools)}</span></li>`;
+        return `<li><a href="${esc(link(n))}">${esc(n)}</a> <span class="muted">${esc(what)}${d ? `, ${esc(d)}` : ""}${esc(tools)}${since ? `; open to see changes since ${esc(since)}` : ""}</span></li>`;
       })
       .filter((s) => s !== "");
     const total = typeof found.total === "number" ? found.total : rows.length;
@@ -1701,14 +1765,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const name = `${ns}/${nm}`;
     if (!NAME_RE.test(name)) return res.status(404).send("Not found");
     const menu = menuOf(req.query.menu);
-    path = menu ? menuPath(name, menu) : pagePath(name);
+    // ?since= (2026-12-10): 기본 페이지에서만. 방문 기록 경로에도 남긴다(어떤 기간을 물었는지).
+    const since = menu ? null : sinceOf(req.query.since);
+    path = menu ? menuPath(name, menu) : since ? `${pagePath(name)}?since=${since}` : pagePath(name);
     const host = header(req, "host", 200) ?? "lowdown-proxy.vercel.app";
     let r: Response;
     try {
       // nc=1(실사용·검색 봇) 이면 안쪽 API 조회도 캐시를 건너뛰게 넘긴다.
       // 메뉴 페이지도 전체 응답을 쓴다: ?menu= 응답에는 status·registry 가 빠질 수 있어 서버가 있는지 판단할 수 없음(12/3 배포 확인).
       //   어떤 메뉴를 열었는지는 방문 기록 경로(?menu=)에 남는다.
-      r = await fetch(`https://${host}/api/reputation/mcp:${name}?ref=page${req.query.nc === "1" ? "&nc=1" : ""}`, {
+      r = await fetch(`https://${host}/api/reputation/mcp:${name}?ref=page${since ? `&since=${since}` : ""}${req.query.nc === "1" ? "&nc=1" : ""}`, {
         headers: { "user-agent": ua ?? "", accept: "application/json" },
         signal: AbortSignal.timeout(9000),
       });
@@ -1719,7 +1785,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!r.ok) return res.status(404).send("Not found");
     const jj = (await r.json()) as Record<string, any>;
     const menuHtml = menu ? renderMenuPage(name, menu, jj) : null;
-    const page = menu ? (menuHtml ? { html: menuHtml, noindex: true } : null) : renderServerPage(name, jj, { interest: req.query.interest === "alerts", sent: req.query.sent === "1" ? "ok" : req.query.sent === "0" ? "error" : req.query.sent === "c" ? "contact" : null });
+    const page = menu ? (menuHtml ? { html: menuHtml, noindex: true } : null) : renderServerPage(name, jj, { interest: req.query.interest === "alerts", sent: req.query.sent === "1" ? "ok" : req.query.sent === "0" ? "error" : req.query.sent === "c" ? "contact" : null, since });
     if (!page) {
       status = 404;
       body = "Not found";
@@ -1811,9 +1877,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (anyUnavailable) noStore = true;
   } else if (kind === "search") {
     const input = typeof req.query.q === "string" ? req.query.q.slice(0, 120) : "";
+    const since = sinceOf(req.query.since); // 날짜 칸 (2026-12-10)
     let plan = planSearch(input);
     let found: { total: number | null; results: unknown[] } | null = null;
-    path = "/search";
+    path = since ? `/search?since=${since}` : "/search";
     if (plan.kind === "name" || plan.kind === "words" || plan.kind === "part") {
       const host = header(req, "host", 200) ?? "lowdown-proxy.vercel.app";
       let r: Response;
@@ -1834,7 +1901,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const hit = results.find((x: any) => typeof x?.name === "string" && NAME_RE.test(x.name) && x.name.toLowerCase() === want) as { name: string } | undefined;
           if (hit) {
             res.setHeader("Cache-Control", req.query.nc === "1" ? "no-store" : "public, max-age=0, s-maxage=21600, stale-while-revalidate=86400");
-            res.setHeader("Location", pagePath(hit.name));
+            res.setHeader("Location", since ? `${pagePath(hit.name)}?since=${since}#changed-since` : pagePath(hit.name));
             return res.status(302).end();
           }
         }
@@ -1843,7 +1910,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         plan = { kind: "bad" }; // find 가 400 이면 형식 안내
       }
     }
-    body = renderSearch(input, plan, found);
+    body = renderSearch(input, plan, found, since);
   } else {
     return res.status(404).send("Not found");
   }

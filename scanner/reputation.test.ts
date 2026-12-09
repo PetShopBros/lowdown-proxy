@@ -1279,3 +1279,114 @@ describe('stdio 샌드박스 블록 (조회 API)', () => {
     assert.ok(Array.isArray(r.body.packages));
   });
 });
+
+describe('?since= 그날 이후 바뀐 것 (2026-12-10)', () => {
+  const NOW = Date.parse('2026-12-10T05:00:00Z');
+  const load = async () => (await import('../api/reputation/[target].ts' as string)) as any;
+
+  test('parseSince: 날짜·7d·30d·90d·first, 없으면 null', async () => {
+    const { parseSince } = await load();
+    assert.equal(parseSince(undefined, NOW), null);
+    assert.equal(parseSince('', NOW), null);
+    assert.deepEqual(parseSince('2026-11-15', NOW), { day: '2026-11-15', asked: '2026-11-15', note: null });
+    assert.equal(parseSince('7d', NOW).day, '2026-12-03');
+    assert.equal(parseSince('30D', NOW).day, '2026-11-10');
+    assert.equal(parseSince('90d', NOW).day, '2026-10-21'); // 90일 전(9/11)은 비교 시작일(10/21)로 맞춘다
+    assert.match(parseSince('90d', NOW).note, /compared from 2026-10-21/);
+    assert.equal(parseSince('first', NOW).day, '2026-10-21');
+  });
+
+  test('parseSince: 잘못된 값은 30d + 안내, 미래는 오늘, 없는 날짜는 잘못된 값', async () => {
+    const { parseSince } = await load();
+    const bad = parseSince('yesterday', NOW);
+    assert.equal(bad.day, '2026-11-10');
+    assert.match(bad.note, /not understood.*since=YYYY-MM-DD, or 7d, 30d, 90d, or first/);
+    assert.equal(parseSince('2027-01-01', NOW).day, '2026-12-10');
+    assert.equal(parseSince('2026-02-30', NOW).note?.includes('not understood'), true);
+    assert.equal(parseSince('14d', NOW).note?.includes('not understood'), true);
+  });
+
+  const H = (c: string) => c.repeat(16);
+  const N = (c: string) => c.repeat(64);
+  const row = (day: string, sh: string, dh: string, nh: string | null, count: number, version: string | null, remote = 'https://a.example/mcp') =>
+    ({ observed_at: `${day}T06:00:00Z`, reached_level: 2, schema_hash: sh, desc_hash: dh, names_hash: nh, tool_count: String(count), server_version: version, remote_url: remote });
+
+  test('changesSince: since 직전 관측과도 비교, 이름 추가·삭제, 버전 그대로/바뀜/모름', async () => {
+    const { changesSince } = await load();
+    const rows = [
+      row('2026-11-13', H('a'), H('b'), N('1'), 2, '1.0.0'), // since 앞: 비교 기준
+      row('2026-11-15', H('a'), H('c'), N('1'), 2, '1.0.0'), // 설명만, 버전 그대로
+      row('2026-11-20', H('d'), H('c'), N('2'), 3, '1.1.0'), // 이름 추가, 버전 바뀜
+      row('2026-11-21', H('d'), H('c'), N('2'), 3, null),
+      row('2026-11-22', H('e'), H('c'), N('2'), 3, null), // 스키마, 버전 모름
+    ];
+    const names = new Map([[N('1'), ['get', 'list']], [N('2'), ['get', 'list', 'export_pdf']]]);
+    const c = changesSince(rows as any, '2026-11-15', names);
+    assert.equal(c.observed_days, 4);
+    assert.equal(c.change_days, 3);
+    assert.equal(c.unchanged, false);
+    const ev = c.events as any[];
+    assert.deepEqual(ev.map((e) => e.day), ['2026-11-15', '2026-11-20', '2026-11-22']);
+    assert.deepEqual(ev[0].kinds, ['description_changed']);
+    assert.equal(ev[0].server_version, 'same');
+    assert.equal(ev[0].compared_with, '2026-11-13');
+    assert.deepEqual(ev[1].names_added, ['export_pdf']);
+    assert.deepEqual(ev[1].names_removed, []);
+    assert.deepEqual(ev[1].server_version, { from: '1.0.0', to: '1.1.0' });
+    assert.deepEqual(ev[1].tool_count, { from: 2, to: 3 });
+    assert.equal(ev[2].server_version, 'unknown');
+    assert.match(c.message as string, /^Since 2026-11-15 \(4 days observed\): tool definitions changed on 3 days\. 2026-11-15: descriptions only, version unchanged; 2026-11-20: added `export_pdf`, version 1\.0\.0 → 1\.1\.0; 2026-11-22: schemas changed, version not readable\.$/);
+  });
+
+  test('changesSince: 바뀐 것 없음 / 관측 하나뿐 / L2 없음', async () => {
+    const { changesSince } = await load();
+    const same = changesSince([row('2026-11-14', H('a'), H('b'), N('1'), 2, '1'), row('2026-11-16', H('a'), H('b'), N('1'), 2, '1')] as any, '2026-11-15');
+    assert.equal(same.unchanged, true);
+    assert.match(same.message as string, /^Since 2026-11-15 \(1 day observed\): no change to tool definitions\.$/);
+    const only = changesSince([row('2026-11-16', H('a'), H('b'), N('1'), 2, '1')] as any, '2026-11-15');
+    assert.equal(only.unchanged, null);
+    assert.match(only.message as string, /only one observation/);
+    const none = changesSince([{ observed_at: '2026-11-16T00:00:00Z', reached_level: 0 }] as any, '2026-11-15');
+    assert.match(none.message as string, /no complete tools\/list observation/);
+  });
+
+  test('changesSince: 원격이 여럿이면 원격별로 비교하고 호스트를 붙인다', async () => {
+    const { changesSince } = await load();
+    const rows = [
+      row('2026-11-16', H('a'), H('b'), N('1'), 2, '1', 'https://a.example/mcp'),
+      row('2026-11-16', H('9'), H('8'), N('1'), 2, '1', 'https://b.example/mcp'),
+      row('2026-11-17', H('a'), H('b'), N('1'), 2, '1', 'https://a.example/mcp'),
+      row('2026-11-17', H('7'), H('8'), N('1'), 2, '1', 'https://b.example/mcp'),
+    ];
+    const c = changesSince(rows as any, '2026-11-15');
+    assert.equal((c.events as any[]).length, 1);
+    assert.equal((c.events as any[])[0].remote_host, 'b.example');
+  });
+
+  test('응답: 첫 문장이 since 답, changes_since 블록은 message 바로 뒤, 메뉴를 골라도 남는다', async () => {
+    const r = await call('mcp:io.github.acme/solo', { since: '7d' });
+    assert.equal(r.status, 200);
+    const keys = Object.keys(r.body);
+    assert.equal(keys[keys.indexOf('message') + 1], 'changes_since');
+    assert.equal(keys[keys.length - 1], 'source');
+    const c = r.body.changes_since;
+    assert.equal(c.status, 'ok');
+    assert.equal(c.change_days, 1);
+    assert.deepEqual(c.events[0].kinds, ['schema_changed']);
+    assert.equal(c.events[0].server_version, 'same');
+    assert.deepEqual(c.events[0].tool_count, { from: 5, to: 6 });
+    assert.match(r.body.message, /^Since \d{4}-\d{2}-\d{2} \(2 days observed\): tool definitions changed on 1 day\./);
+    const m = await call('mcp:io.github.acme/solo', { since: '7d', menu: 'status' });
+    assert.ok(m.body.changes_since);
+    assert.equal(m.body.menu, 'status');
+  });
+
+  test('응답: 잘못된 since 도 200 + since_note, 관측 없는 대상은 not_observed, since 없으면 블록 없음', async () => {
+    const bad = await call('mcp:io.github.acme/solo', { since: 'last week' });
+    assert.equal(bad.status, 200);
+    assert.match(bad.body.changes_since.since_note, /not understood/);
+    const plain = await call('mcp:io.github.acme/solo');
+    assert.equal(plain.body.changes_since, undefined);
+    assert.doesNotMatch(String(plain.body.message), /^Since /);
+  });
+});

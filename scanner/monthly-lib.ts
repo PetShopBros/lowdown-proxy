@@ -540,6 +540,8 @@ export interface CountsInput {
   pypi_changes: Record<string, number>;
   pypi_state: { found: number; not_found: number; archived: number; quarantined: number; deprecated: number };
   notable: Record<string, number>;
+  /** 레이다 R1·R2 를 바뀐 부분별로 (2026-12-10). names = kinds 에 names 포함, schema = schema 포함, both = 둘 다 포함. 없으면 표를 싣지 않는다. */
+  notable_kinds?: Record<'R1' | 'R2', { names: number; schema: number; both: number }>;
   sandbox: { versions: number; npm: number; pypi: number; done: number; ok: number };
 }
 
@@ -656,6 +658,41 @@ const PAYMENT_PROTOCOL_LABEL: Record<(typeof PAYMENT_PROTOCOLS)[number], string>
 const PAYMENT_PLATFORM_LABEL: Record<(typeof PAYMENT_PLATFORMS)[number] | 'other', string> = { vercel: 'Vercel', alpic: 'Alpic', supabase: 'Supabase', other: 'other platform' };
 
 const BASIS_LABEL: Record<Basis, string> = { fixed: 'Fixed sample (daily)', rotating: 'Rotating (every 3 days)', requested: 'On request (daily)' };
+
+/**
+ * 6절 표 (2026-12-10): 레이다 R1·R2 를 바뀐 부분별로 나누고, 서버 버전이 그대로였던 비율(R2)을 붙인다.
+ *   이름 바뀜 = kinds 에 names / 스키마 바뀜(이름 그대로) = schema 있고 names 없음 / 설명만 = 나머지.
+ *   kinds 는 schema·desc·names 의 비어 있지 않은 부분집합이라 나머지 = 설명만. 합이 맞지 않으면(음수) 표를 싣지 않는다.
+ */
+export function radarKindsTable(c: CountsInput): string[] {
+  const k = c.notable_kinds;
+  if (!k) return [];
+  const total = { R1: c.notable.R1_first_change_after_stable ?? 0, R2: c.notable.R2_changed_same_server_version ?? 0 };
+  const part = (r: 'R1' | 'R2') => {
+    const names = k[r].names;
+    const schema = k[r].schema - k[r].both;
+    const desc = total[r] - names - schema;
+    return { names, schema, desc };
+  };
+  const a = part('R1');
+  const b = part('R2');
+  if ([a.names, a.schema, a.desc, b.names, b.schema, b.desc].some((x) => x < 0)) return [];
+  const row = (label: string, r1: number, r2: number) => [label, n(r1 + r2), pct(r2, r1 + r2)];
+  return [
+    '',
+    table(
+      ['Part of the tool list that changed', 'Changes (R1–R2)', 'Server version unchanged'],
+      [
+        row('Tool names (added, removed or renamed)', a.names, b.names),
+        row('Schemas (tool names unchanged)', a.schema, b.schema),
+        row('Descriptions only', a.desc, b.desc),
+        row('All', total.R1, total.R2),
+      ],
+    ),
+    '',
+    '"Server version unchanged" is a floor: changes where the version could not be read are not counted as unchanged.',
+  ];
+}
 
 export function renderMonthly(d: MonthlyData): string {
   const s = d.status;
@@ -801,6 +838,7 @@ export function renderMonthly(d: MonthlyData): string {
     '',
     `- Tool-definition changes confirmed by the radar rules (R1–R2): ${n(radar)}, of which ${n(radarSameVersion)} (${pct(radarSameVersion, radar)}) without a server version change. This share is a floor: changes where the version could not be read are not counted as unchanged.`,
     `- Tool removals confirmed by the radar rules (R3, can overlap with the line above): ${n(radarRemoved)}.`,
+    ...radarKindsTable(c),
     `- Declared-package facts recorded by the radar rules (P1–P7): ${n(radarPackages)}.`,
     `- stdio sandbox: ${n(c.sandbox.versions)} package versions run; ${pct(c.sandbox.ok, c.sandbox.versions)} answered \`tools/list\` on their last run.`,
     '',
@@ -1002,6 +1040,16 @@ export async function countRows(cfg: SupabaseConfig, table: string, filters: Rec
 export async function fetchCounts(cfg: SupabaseConfig, range: MonthRange, deps: MonthlyDeps = {}): Promise<CountsInput> {
   const c = (table: string, f: Record<string, string>) => countRows(cfg, table, f, deps);
   const inMonth = (col: string) => ({ and: `(${col}.gte.${range.startDay},${col}.lt.${range.endDay})` });
+  // 레이다 R1·R2 의 evidence.kinds 별 개수 (2026-12-10). jsonb 포함(cs)만 쓴다: names 포함 / schema 포함 / 둘 다 포함.
+  const radarKinds = async () => {
+    const rule = { R1: 'R1_first_change_after_stable', R2: 'R2_changed_same_server_version' } as const;
+    const one = async (r: string, kinds: string) => c('scanner_notable', { ...inMonth('day'), rule_id: `eq.${r}`, 'evidence->kinds': `cs.${kinds}` });
+    const out = {} as Record<'R1' | 'R2', { names: number; schema: number; both: number }>;
+    for (const k of ['R1', 'R2'] as const) {
+      out[k] = { names: await one(rule[k], '["names"]'), schema: await one(rule[k], '["schema"]'), both: await one(rule[k], '["schema","names"]') };
+    }
+    return out;
+  };
   const kinds = async (table: string, col: string, ks: readonly string[], key = 'kind') => {
     const out: Record<string, number> = {};
     for (const k of ks) out[k] = await c(table, { ...inMonth(col), [key]: `eq.${k}` });
@@ -1026,6 +1074,7 @@ export async function fetchCounts(cfg: SupabaseConfig, range: MonthRange, deps: 
       deprecated: await c('pypi_package_state', { project_status: 'eq.deprecated' }),
     },
     notable: await kinds('scanner_notable', 'day', NOTABLE_RULES, 'rule_id'),
+    notable_kinds: await radarKinds(),
     sandbox: {
       versions: await c('sandbox_state', {}),
       npm: await c('sandbox_state', { registry_type: 'eq.npm' }),

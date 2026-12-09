@@ -24,6 +24,8 @@ Lowdown keeps three kinds of data apart:
 
 Ask for only the part that answers your question: `GET https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?menu={menu}`. Without `menu` you get the full record. No authentication. The full list with questions and examples is in [menu.json](https://lowdown-proxy.vercel.app/menu.json).
 
+Ask "did its tools change since a day?" with `since`: `GET https://lowdown-proxy.vercel.app/api/reputation/mcp:{namespace}/{name}?since=2026-11-15` (or `7d`, `30d`, `90d`, `first`). The first sentence (`message`) answers it, and `changes_since` lists each day a tool definition changed: which part (schemas, descriptions, tool names), tools added or removed, and whether the server version changed with it. Observations are daily (UTC), compared from 2026-10-21, at most 90 days back. Facts with dates, not an assessment. Server pages take the same `?since=` and have buttons and a date field for it.
+
 - `install-check` (set): before installing or connecting a server — `status`, `payment`, `packages`, `stdio`, `declared-vs-observed`, `content-flags`.
 - `change-watch` (set): what changed recently — `tools`, `content-flags`, `declared-vs-observed`, Registry changes in 30 days.
 - `status`: does it answer now, does it require authentication (latest check: daily for most servers; servers checked in rotation show `observation_basis: rotating` and `check_interval_days`).

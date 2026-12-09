@@ -73,6 +73,20 @@
               ]
             },
             "description": "Return only the part of the record that answers one question (see https://lowdown-proxy.vercel.app/menu.json). Sets: install-check (before installing: status, payment, packages, stdio, declared-vs-observed, content-flags), change-watch (recent changes). Dishes: status, payment, packages, stdio, tools, declared-vs-observed, content-flags, tool-list, registry, history, agent-reports. Omit (or 'full') for the full record. 'radar', 'watch' and 'bulk-history' are not available yet and return 400 with their status."
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Answer \"did the tool definitions change since this day?\" in the first sentence (message) and a changes_since block. A date (YYYY-MM-DD, UTC) or 7d, 30d, 90d, or first. Reaches back at most 90 days and not before 2026-10-21, when tool definitions began to be compared by hash. A value that is not understood falls back to 30d with a since_note. Observations are daily, so there is no time of day.",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "2026-11-15",
+                "30d",
+                "first"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1384,6 +1398,118 @@
                     },
                     "evidence_levels": {
                       "$ref": "#/components/schemas/EvidenceLevels"
+                    },
+                    "changes_since": {
+                      "type": "object",
+                      "description": "Present only with ?since=. Tool-definition changes first observed on or after the since day, per remote, compared with the previous observation (including the last one before that day). Facts only.",
+                      "properties": {
+                        "since": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "not_observed",
+                            "unavailable"
+                          ]
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "The answer in one sentence; also placed at the start of the top-level message."
+                        },
+                        "observed_days": {
+                          "type": "integer"
+                        },
+                        "first_observed_day": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "last_observed_day": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "change_days": {
+                          "type": "integer"
+                        },
+                        "unchanged": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ],
+                          "description": "null when nothing could be compared"
+                        },
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "kinds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "schema_changed",
+                                    "description_changed",
+                                    "tool_names_changed"
+                                  ]
+                                }
+                              },
+                              "server_version": {
+                                "description": "\"same\", \"unknown\", or {from, to}"
+                              },
+                              "tool_count": {
+                                "type": "object",
+                                "properties": {
+                                  "from": {
+                                    "type": "integer"
+                                  },
+                                  "to": {
+                                    "type": "integer"
+                                  }
+                                }
+                              },
+                              "names_added": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "names_removed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "compared_with": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "remote_host": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "events_truncated": {
+                          "type": "integer"
+                        },
+                        "since_note": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }

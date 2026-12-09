@@ -42,6 +42,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const menuParsed = parseMenu(req.query.menu);
   if (!menuParsed.ok) return res.status(menuParsed.status).json(menuParsed.body);
   const menu = menuParsed.menu;
+  // ?since= (2026-12-10): 그날 이후 도구 정의가 바뀌었는가. 잘못된 값도 오류로 끝내지 않고 30d + 안내 문장.
+  const sinceReq = parseSince(req.query.since, Date.now());
   // 부분 일치 패턴: 3자 이상만, LIKE 특수문자(\ % _)는 글자 그대로 찾게 이스케이프
   const fuzzyPattern = typeof target === "string" && target.length >= 3 ? `%${target.replace(/[\\%_]/g, "\\$&")}%` : null;
 
@@ -66,7 +68,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const logged = await supabase.from("reputation_lookups").insert({ ...lookupRow, ...(card.resultKind ? { result_kind: card.resultKind } : {}), ...(menu ? { menu } : {}) } as never);
         if (logged.error) await supabase.from("reputation_lookups").insert(lookupRow as never);
         res.setHeader("X-Lowdown-Card", card.builtAt);
-        return res.status(200).json(applyMenu(withEvidence(card.body), menu));
+        return res.status(200).json(await attachSince(supabase, applyMenu(withEvidence(card.body), menu), sinceReq, Date.now()));
       }
     }
 
@@ -170,7 +172,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (error || !data) {
-      return res.status(200).json(applyMenu(withEvidence({
+      return res.status(200).json(await attachSince(supabase, applyMenu(withEvidence({
         target,
         task_type: taskType ?? undefined,
         ...evidenceHead(evidence, scannerLookup, 0, inputNote),
@@ -179,7 +181,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         success_rate: null,
         confidence: "none",
         source: lookupSource(evidence, Date.now()),
-      }), menu));
+      }), menu), sinceReq, Date.now()));
     }
 
     // confidence 계산 (성공률 분모 = rated_interactions 기반. 0.1.17 이전 뷰에는 없어서 interactions 로 대체)
@@ -225,7 +227,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // node_id 없으면 기본 응답
     if (!nodeId) {
-      return res.status(200).json(applyMenu(withEvidence(baseResponse), menu));
+      return res.status(200).json(await attachSince(supabase, applyMenu(withEvidence(baseResponse), menu), sinceReq, Date.now()));
     }
 
     // node_id 있으면 상세 데이터 추가
@@ -263,11 +265,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       recentTrends.push({ date, count });
     }
 
-    return res.status(200).json(applyMenu(withEvidence({
+    return res.status(200).json(await attachSince(supabase, applyMenu(withEvidence({
       ...baseResponse,
       task_breakdown: taskBreakdown,
       recent_trends: recentTrends,
-    }), menu));
+    }), menu), sinceReq, Date.now()));
   } catch (err) {
     console.error(err);
     res.setHeader("Cache-Control", "no-store");
@@ -2160,6 +2162,201 @@ async function attachPackages(supabase: any, ev: Evidence, declared: DeclaredPac
   }
 }
 
+// ── 그날 이후 바뀐 것 (?since=, 2026-12-10 이반 승인) ─────────────────────────────
+// "내가 승인한 날 이후 도구가 바뀌었나"에 첫 문장으로 답한다. 승인 상태·알림·점수는 없다.
+// 입력: YYYY-MM-DD, 7d·30d·90d, first(처음 관측부터). 최대 90일 전, 해시 비교를 시작한 SINCE_FLOOR 보다 앞이면 그날로 맞춘다.
+// 비교: 같은 원격 주소의 L2 관찰을 하루 1점(그날 마지막)으로 줄여 직전 점과 비교. 변경일 = 새 정의를 처음 본 날(그날 포함).
+//   since 직전 상태와도 비교하려고 since 7일 전부터 읽는다(3일 순환 대상). 원문은 내보내지 않고 도구 이름만(scanner_tool_sets).
+export const SINCE_FLOOR = "2026-10-21";
+export const SINCE_MAX_DAYS = 90;
+const SINCE_MAX_EVENTS = 60;
+const SINCE_HELP = "Use since=YYYY-MM-DD, or 7d, 30d, 90d, or first.";
+
+export interface SinceReq {
+  day: string; // 적용한 시작일 (UTC)
+  asked: string; // 받은 값 그대로(짧게)
+  note: string | null; // 고친 이유(형식 오류·범위 밖)
+}
+
+/** ?since= 해석. 값이 없으면 null(블록 없음). 잘못된 값은 30d 로 바꾸고 note 에 이유. */
+export function parseSince(raw: unknown, now: number): SinceReq | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const v = (Array.isArray(raw) ? raw[0] : raw);
+  const s = typeof v === "string" ? v.trim().toLowerCase() : "";
+  const today = utcDay(now);
+  const back = (d: number) => utcDay(now - d * DAY_MS);
+  const oldest = (() => { const b = back(SINCE_MAX_DAYS); return b > SINCE_FLOOR ? b : SINCE_FLOOR; })();
+  const asked = s.slice(0, 20);
+  let day: string | null = null;
+  let note: string | null = null;
+  const rel = /^(\d{1,2})d$/.exec(s);
+  if (s === "first") day = oldest;
+  else if (rel && [7, 30, 90].includes(Number(rel[1]))) day = back(Number(rel[1]));
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && utcDay(Date.parse(`${s}T00:00:00Z`)) === s) {
+    day = s;
+    if (s > today) { day = today; note = `since was after today; used ${today}.`; }
+  } else {
+    day = back(30);
+    note = `since "${asked}" was not understood, so the last 30 days are shown. ${SINCE_HELP}`;
+  }
+  if (day < oldest) {
+    note = note ?? (day < SINCE_FLOOR
+      ? `Tool definitions are compared from ${SINCE_FLOOR}, so changes are listed from that day.`
+      : `since reaches back at most ${SINCE_MAX_DAYS} days, so changes are listed from ${oldest}.`);
+    day = oldest;
+  }
+  return { day, asked, note };
+}
+
+interface SincePoint { day: string; sh: string; dh: string; nh: string | null; count: number | null; version: string | null }
+
+/** 관측 행 → since 이후 변경 목록. DB 를 읽지 않는 순수 함수(시험용 export). names 는 names_hash → 도구 이름. */
+export function changesSince(rows: ObsRow[], since: string, names: Map<string, string[]> = new Map()): Record<string, unknown> {
+  const byRemote = new Map<string, Map<string, SincePoint>>();
+  for (const r of [...rows].sort((a, b) => String(a.observed_at).localeCompare(String(b.observed_at)))) {
+    if (r.reached_level !== 2) continue;
+    const sh = typeof r.schema_hash === "string" && HASH_RE.test(r.schema_hash) ? r.schema_hash : null;
+    const dh = typeof r.desc_hash === "string" && HASH_RE.test(r.desc_hash) ? r.desc_hash : null;
+    if (!sh || !dh) continue;
+    const remote = typeof r.remote_url === "string" ? r.remote_url : "";
+    const day = String(r.observed_at).slice(0, 10);
+    if (!byRemote.has(remote)) byRemote.set(remote, new Map());
+    byRemote.get(remote)!.set(day, {
+      day, sh, dh,
+      nh: typeof r.names_hash === "string" && /^[0-9a-f]{64}$/.test(r.names_hash) ? r.names_hash : null,
+      count: intOrNull(r.tool_count),
+      version: safeVersion(r.server_version),
+    });
+  }
+  const multi = byRemote.size > 1;
+  const observed = new Set<string>();
+  const changeDays = new Set<string>();
+  const events: Array<Record<string, unknown>> = [];
+  let compared = false;
+  for (const [remote, perDay] of byRemote) {
+    const pts = [...perDay.values()];
+    for (let i = 0; i < pts.length; i++) {
+      const cur = pts[i]!;
+      if (cur.day < since) continue;
+      observed.add(cur.day);
+      if (i === 0) continue;
+      compared = true;
+      const prev = pts[i - 1]!;
+      const kinds: string[] = [];
+      if (cur.sh !== prev.sh) kinds.push("schema_changed");
+      if (cur.dh !== prev.dh) kinds.push("description_changed");
+      if (cur.nh && prev.nh && cur.nh !== prev.nh) kinds.push("tool_names_changed");
+      if (kinds.length === 0) continue;
+      changeDays.add(cur.day);
+      const before = prev.nh ? names.get(prev.nh) : undefined;
+      const after = cur.nh ? names.get(cur.nh) : undefined;
+      events.push({
+        day: cur.day,
+        kinds,
+        server_version: cur.version && prev.version ? (cur.version === prev.version ? "same" : { from: prev.version, to: cur.version }) : "unknown",
+        ...(cur.count !== null && prev.count !== null && cur.count !== prev.count ? { tool_count: { from: prev.count, to: cur.count } } : {}),
+        ...(before && after && kinds.includes("tool_names_changed")
+          ? { names_added: after.filter((n) => !before.includes(n)).slice(0, 50), names_removed: before.filter((n) => !after.includes(n)).slice(0, 50) }
+          : {}),
+        compared_with: prev.day,
+        ...(multi ? { remote_host: hostOfUrl(remote) } : {}),
+      });
+    }
+  }
+  events.sort((a, b) => String(a.day).localeCompare(String(b.day)));
+  const days = [...observed].sort();
+  const out: Record<string, unknown> = {
+    since,
+    observed_days: days.length,
+    first_observed_day: days[0] ?? null,
+    last_observed_day: days[days.length - 1] ?? null,
+    change_days: changeDays.size,
+    unchanged: compared ? changeDays.size === 0 : null,
+    events: events.slice(-SINCE_MAX_EVENTS),
+    ...(events.length > SINCE_MAX_EVENTS ? { events_truncated: events.length - SINCE_MAX_EVENTS } : {}),
+  };
+  out.message = sinceSentence(out);
+  out.note = "Dated differences in what tools/list returned, compared with the previous observation from the same remote. Observed once a day (UTC). Not an assessment of the change.";
+  return out;
+}
+
+const KIND_WORD: Record<string, string> = { schema_changed: "schemas", description_changed: "descriptions", tool_names_changed: "tool names" };
+
+/** changes_since → 첫 문장. 사실만, 판정 없음. */
+export function sinceSentence(c: Record<string, unknown>): string {
+  const since = String(c.since);
+  const nDays = Number(c.observed_days ?? 0);
+  const head = `Since ${since} (${nDays} day${nDays === 1 ? "" : "s"} observed)`;
+  if (nDays === 0) return `${head}: no complete tools/list observation, so nothing can be said about changes.`;
+  if (c.unchanged === null) return `${head}: only one observation, so nothing was compared yet.`;
+  const ev = (Array.isArray(c.events) ? c.events : []) as Array<Record<string, any>>;
+  if (ev.length === 0) return `${head}: no change to tool definitions.`;
+  const one = (e: Record<string, any>) => {
+    const what: string[] = [];
+    const added = Array.isArray(e.names_added) ? e.names_added : [];
+    const removed = Array.isArray(e.names_removed) ? e.names_removed : [];
+    if (added.length) what.push(`added ${added.slice(0, 3).map((x: string) => `\`${x}\``).join(", ")}${added.length > 3 ? ` and ${added.length - 3} more` : ""}`);
+    if (removed.length) what.push(`removed ${removed.slice(0, 3).map((x: string) => `\`${x}\``).join(", ")}${removed.length > 3 ? ` and ${removed.length - 3} more` : ""}`);
+    if (!what.length) {
+      const k = (e.kinds as string[]).map((x) => KIND_WORD[x]).filter(Boolean);
+      what.push(k.length === 1 && k[0] === "descriptions" ? "descriptions only" : `${k.join(" and ")} changed`);
+    }
+    const v = e.server_version === "same" ? "version unchanged" : e.server_version === "unknown" ? "version not readable" : `version ${e.server_version.from} → ${e.server_version.to}`;
+    return `${e.day}: ${what.join(", ")}, ${v}`;
+  };
+  const days = Number(c.change_days ?? 0);
+  const shown = ev.slice(-3).map(one).join("; ");
+  return `${head}: tool definitions changed on ${days} day${days === 1 ? "" : "s"}. ${ev.length > 3 ? `Latest: ${shown}` : shown}.`;
+}
+
+/** 응답 끝에 changes_since 를 붙이고, 첫 문장(message) 앞에 답 문장을 둔다. 읽기 실패는 블록에 status 로만(응답은 그대로). */
+async function attachSince(supabase: any, body: Body, req: SinceReq | null, now: number): Promise<Body> {
+  if (!req) return body;
+  const name = typeof body.resolved_target === "string" ? body.resolved_target : typeof body.target === "string" && body.target.startsWith("mcp:") ? body.target : null;
+  let block: Record<string, unknown>;
+  if (!name || !/^mcp:[A-Za-z0-9._~\-]+\/[A-Za-z0-9._~\-/]+$/.test(name)) {
+    block = { since: req.day, status: "not_observed", message: `Since ${req.day}: Lowdown has no observations for this target.` };
+  } else {
+    try {
+      const from = new Date(Date.parse(`${req.day}T00:00:00Z`) - 7 * DAY_MS).toISOString();
+      const obs = await supabase
+        .from("scanner_observations")
+        .select("observed_at,reached_level,tool_count:metadata->>tool_count,schema_hash:metadata->>schema_hash,desc_hash:metadata->>desc_hash,server_version:metadata->>server_version,names_hash:metadata->>names_hash,remote_url:metadata->>remote_url")
+        .eq("target_id", name)
+        .gte("observed_at", from)
+        .order("observed_at", { ascending: true })
+        .limit(1500);
+      if (obs.error) throw new Error("scanner_observations");
+      const rows = (obs.data ?? []) as ObsRow[];
+      const hashes = [...new Set(rows.map((r) => r.names_hash).filter((h): h is string => typeof h === "string" && /^[0-9a-f]{64}$/.test(h)))].slice(0, 60);
+      const names = new Map<string, string[]>();
+      if (hashes.length > 1) {
+        const ts = await supabase.from("scanner_tool_sets").select("names_hash,names").eq("target_id", name).in("names_hash", hashes).limit(60);
+        if (!ts.error) for (const t of (ts.data ?? []) as any[]) {
+          if (typeof t.names_hash === "string" && Array.isArray(t.names)) names.set(t.names_hash, t.names.filter((n: unknown) => typeof n === "string" && SAFE_TOOL.test(n)));
+        }
+      }
+      block = rows.length === 0
+        ? { since: req.day, status: "not_observed", message: `Since ${req.day}: Lowdown has no observations for this target.` }
+        : { ...changesSince(rows, req.day, names), status: "ok" };
+    } catch {
+      block = { since: req.day, status: "unavailable", message: `Since ${req.day}: the change history could not be read just now. Retry later.` };
+    }
+  }
+  if (req.note) block.since_note = req.note;
+  const lead = String(block.message);
+  const out: Body = {};
+  let placed = false;
+  for (const [k, v] of Object.entries(body)) {
+    if (k === "source") continue;
+    out[k] = k === "message" ? `${lead} ${String(v ?? "")}`.trim() : v;
+    if (k === "message") { out.changes_since = block; placed = true; }
+  }
+  if (!placed) { out.message = lead; out.changes_since = block; }
+  if (body.source !== undefined) out.source = body.source;
+  return out;
+}
+
 // ── stdio 샌드박스 공개 블록 (runner: sandbox/, 요약: sandbox_summary) ─────────────────
 // 2026-12-08 이반 결정: 2027년 2월 유료화 목표로 지금 무료 공개. 공개한 기록은 CC BY 4.0 으로 계속 공개(회수하지 않음),
 //   이후 새 기록의 조건이 바뀔 수 있다는 점은 처음부터 SANDBOX_TERMS 로 응답에 싣는다(무료로 주다 끊지 않는 원칙, 11/24).
@@ -2382,7 +2579,7 @@ export function parseMenu(raw: unknown): MenuParse {
 }
 
 type Body = Record<string, any>;
-const COMMON = ["schema_version", "target", "task_type", "resolved_target", "summary", "message", "evidence_levels", "registry_candidates", "scanner_candidates", "npm_candidates"];
+const COMMON = ["schema_version", "target", "task_type", "resolved_target", "summary", "message", "changes_since", "evidence_levels", "registry_candidates", "scanner_candidates", "npm_candidates"];
 const AGENT_REPORT_KEYS = [
   "target_type", "interactions", "rated_interactions", "success_rate", "protocol_requests", "rejected_requests", "by_source",
   "success_rate_basis", "avg_latency_ms", "failure_breakdown", "reviews", "avg_rating", "review_conversion_rate", "confidence",

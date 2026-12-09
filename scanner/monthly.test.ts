@@ -13,6 +13,7 @@ import {
   paymentKeyOf,
   normVersion,
   parseMonth,
+  radarKindsTable,
   renderMonthly,
   statusDist,
   streamObservations,
@@ -206,6 +207,23 @@ describe('buildMonthly / renderMonthly', () => {
     assert.match(md, /200 package versions run; 40\.0% answered/);
     assert.doesNotMatch(md, /P1_npm_deprecated/);
     assert.match(md, /radar rules \(P1–P7\): 9\./); // 2026-11-30 P 합계(P3 포함)
+  });
+
+  test('6절 바뀐 부분별 표 (2026-12-10): 11월 실제 숫자로 R1·R2 합산과 버전 그대로 비율', () => {
+    // 2026-11 scanner_notable 실측: R1 445(names 143, schema 380, both 143), R2 1,243(names 242, schema 783, both 242)
+    const counts = { notable: { R1_first_change_after_stable: 445, R2_changed_same_server_version: 1243 }, notable_kinds: { R1: { names: 143, schema: 380, both: 143 }, R2: { names: 242, schema: 783, both: 242 } } } as any;
+    const t = radarKindsTable(counts).join('\n');
+    assert.match(t, /Tool names \(added, removed or renamed\) \| 385 \| 62\.9%/);
+    assert.match(t, /Schemas \(tool names unchanged\) \| 778 \| 69\.5%/);
+    assert.match(t, /Descriptions only \| 525 \| 87\.6%/);
+    assert.match(t, /All \| 1,688 \| 73\.6%/);
+    assert.match(t, /is a floor/);
+  });
+
+  test('6절 표: notable_kinds 가 없거나 합이 맞지 않으면 싣지 않는다', () => {
+    assert.deepEqual(radarKindsTable({ notable: {} } as any), []);
+    const bad = { notable: { R1_first_change_after_stable: 1, R2_changed_same_server_version: 1 }, notable_kinds: { R1: { names: 5, schema: 0, both: 0 }, R2: { names: 0, schema: 0, both: 0 } } } as any;
+    assert.deepEqual(radarKindsTable(bad), []);
   });
 
   test('8절: 기록하는 것 목록 (고정 문단, 해설 자리·Basis 없음)', () => {
