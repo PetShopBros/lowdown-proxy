@@ -18,13 +18,12 @@ import {
   ERC8004_EVENTS_RUN_ROWS,
   ERC8004_FILE_COLUMNS,
   ERC8004_PART_ROWS,
-  erc8004EventDayFilters,
   erc8004EventPaths,
-  erc8004FileDayFilters,
   erc8004PublicDays,
   erc8004PublicUntil,
   fetchErc8004EventsDay,
   fetchErc8004FilesDay,
+  fetchIdBounds,
   fetchRegistryChangesDay,
   fetchRadarDay,
   fetchSandboxRunsDay,
@@ -199,19 +198,27 @@ async function main(): Promise<void> {
   const evtTodo = evtPlan.todo.slice(0, maxDays);
   try {
   for (const [i, day] of evtTodo.entries()) {
-    const count = await countRows(cfg, 'erc8004_events', erc8004EventDayFilters(day));
+    // 행 수는 id 범위 함수가 같이 센다(인덱스만 읽음 — PostgREST 의 정확한 count 는 큰 날 8초 제한을 넘김)
+    const bounds = await fetchIdBounds(cfg, 'erc8004_events', day);
+    const count = bounds?.n ?? 0;
     if (evtRows > 0 && evtRows + count > evtBudget) {
       evtDeferred = evtTodo.length - i;
       console.log(`erc8004_events: 이번 실행 상한 ${evtBudget}행 — ${day} 부터 ${evtDeferred}일은 다음 실행에서`);
       break;
     }
     let lastLog = 0;
-    const rows = await fetchErc8004EventsDay(cfg, day, {}, (n) => {
-      if (n - lastLog >= 100_000) {
-        lastLog = n;
-        console.log(`erc8004_events ${day}: ${n}/${count}`);
-      }
-    });
+    const rows = await fetchErc8004EventsDay(
+      cfg,
+      day,
+      {},
+      (n) => {
+        if (n - lastLog >= 100_000) {
+          lastLog = n;
+          console.log(`erc8004_events ${day}: ${n}/${count}`);
+        }
+      },
+      bounds,
+    );
     if (rows.length !== count) throw new Error(`erc8004_events ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
     const paths = erc8004EventPaths(day, rows.length);
     const parts = paths.map((path, k) => {
@@ -233,8 +240,9 @@ async function main(): Promise<void> {
   // 2-4) ERC-8004 등록 파일 확인 결과 — 날짜별 CSV.gz (원문 없이, 2026-12-15)
   try {
   for (const day of filPlan.todo.slice(0, maxDays)) {
-    const rows = await fetchErc8004FilesDay(cfg, day);
-    const count = await countRows(cfg, 'erc8004_files', erc8004FileDayFilters(day));
+    const bounds = await fetchIdBounds(cfg, 'erc8004_files', day);
+    const count = bounds?.n ?? 0;
+    const rows = await fetchErc8004FilesDay(cfg, day, {}, bounds);
     if (rows.length !== count) throw new Error(`erc8004_files ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
     const gz = gzipFile(toCsv(ERC8004_FILE_COLUMNS, rows));
     console.log(`erc8004_files ${day}: ${rows.length} rows, ${gz.bytes} B`);

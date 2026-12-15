@@ -390,7 +390,7 @@ describe('ERC-8004 데이터셋 (2026-12-15)', () => {
     const fetchImpl = (async (u: string, init?: RequestInit) => {
       if (u.includes('/rpc/lowdown_archive_id_bounds')) {
         rpcBody = String(init?.body ?? '');
-        return new Response(JSON.stringify([{ lo: 1, hi: 5 }]), { status: 200 });
+        return new Response(JSON.stringify([{ lo: 1, hi: 5, n: 3 }]), { status: 200 });
       }
       urls.push(u);
       return new Response(JSON.stringify(pages.shift() ?? []), { status: 200 });
@@ -412,7 +412,7 @@ describe('ERC-8004 데이터셋 (2026-12-15)', () => {
   test('파일 읽기: fetched_at 하루 범위, body 는 두 값만 요청', async () => {
     let url = '';
     const fetchImpl = (async (u: string) => {
-      if (u.includes('/rpc/')) return new Response(JSON.stringify([{ lo: 10, hi: 20 }]), { status: 200 });
+      if (u.includes('/rpc/')) return new Response(JSON.stringify([{ lo: 10, hi: 20, n: 0 }]), { status: 200 });
       url = u;
       return new Response('[]', { status: 200 });
     }) as unknown as typeof fetch;
@@ -426,7 +426,7 @@ describe('ERC-8004 데이터셋 (2026-12-15)', () => {
   test('하루에 행이 없으면(id 범위 없음) 표를 읽지 않음', async () => {
     let reads = 0;
     const fetchImpl = (async (u: string) => {
-      if (u.includes('/rpc/')) return new Response(JSON.stringify([{ lo: null, hi: null }]), { status: 200 });
+      if (u.includes('/rpc/')) return new Response(JSON.stringify([{ lo: null, hi: null, n: 0 }]), { status: 200 });
       reads++;
       return new Response('[]', { status: 200 });
     }) as unknown as typeof fetch;

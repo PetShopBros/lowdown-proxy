@@ -506,8 +506,15 @@ export function toErc8004FileRow(r: Record<string, unknown>): Record<string, unk
   };
 }
 
-/** 하루치 id 최소·최대(lowdown_archive_id_bounds, supabase/2026-12-15_erc8004_archive.sql). 행이 없으면 null. 실패는 throw. */
-export async function fetchIdBounds(cfg: SupabaseConfig, table: string, day: string, deps: ArchiveIoDeps = {}): Promise<{ lo: string; hi: string } | null> {
+export interface IdBounds {
+  lo: string;
+  hi: string;
+  /** 공개 대상 행 수(이벤트는 발행 transfer 제외). 읽은 행 수와 대조한다. */
+  n: number;
+}
+
+/** 하루치 id 최소·최대·공개 대상 행 수(lowdown_archive_id_bounds, supabase/2026-12-15_erc8004_archive.sql). 행이 없으면 null. 실패는 throw. */
+export async function fetchIdBounds(cfg: SupabaseConfig, table: string, day: string, deps: ArchiveIoDeps = {}): Promise<IdBounds | null> {
   const f = deps.fetchImpl ?? fetch;
   const r = dayRange(day);
   let res: Response;
@@ -522,10 +529,12 @@ export async function fetchIdBounds(cfg: SupabaseConfig, table: string, day: str
     throw new Error(`${table} id bounds failed: network`);
   }
   if (!res.ok) throw new Error(`${table} id bounds failed: HTTP ${res.status}`);
-  const body = (await res.json()) as Array<{ lo: unknown; hi: unknown }>;
+  const body = (await res.json()) as Array<{ lo: unknown; hi: unknown; n: unknown }>;
   const row = Array.isArray(body) ? body[0] : undefined;
   if (!row || row.lo === null || row.hi === null || row.lo === undefined || row.hi === undefined) return null;
-  return { lo: String(row.lo), hi: String(row.hi) };
+  const n = Number(row.n);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`${table} id bounds failed: bad count`);
+  return { lo: String(row.lo), hi: String(row.hi), n };
 }
 
 /**
@@ -543,13 +552,14 @@ async function fetchKeysetDay(
   map: (r: Record<string, unknown>) => Record<string, unknown>,
   deps: ArchiveIoDeps,
   onPage?: (n: number) => void,
+  known?: IdBounds | null,
 ): Promise<Array<Record<string, unknown>>> {
   const f = deps.fetchImpl ?? fetch;
   const pageSize = deps.pageSize ?? 1000;
   const r = dayRange(day);
   const base = `${cfg.url.replace(/\/+$/, '')}/rest/v1/${table}`;
   const out: Array<Record<string, unknown>> = [];
-  const bounds = await fetchIdBounds(cfg, table, day, deps);
+  const bounds = known === undefined ? await fetchIdBounds(cfg, table, day, deps) : known;
   if (bounds === null) return out;
   let last: string | null = null;
   for (;;) {
@@ -590,10 +600,10 @@ export function erc8004FileDayFilters(day: string): Array<[string, string]> {
   ];
 }
 
-export async function fetchErc8004EventsDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}, onPage?: (n: number) => void): Promise<Array<Record<string, unknown>>> {
-  return fetchKeysetDay(cfg, 'erc8004_events', ERC8004_EVENT_SELECT, 'observed_at', day, [ERC8004_EVENT_NOT_MINT], toErc8004EventRow, deps, onPage);
+export async function fetchErc8004EventsDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}, onPage?: (n: number) => void, known?: IdBounds | null): Promise<Array<Record<string, unknown>>> {
+  return fetchKeysetDay(cfg, 'erc8004_events', ERC8004_EVENT_SELECT, 'observed_at', day, [ERC8004_EVENT_NOT_MINT], toErc8004EventRow, deps, onPage, known);
 }
 
-export async function fetchErc8004FilesDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}): Promise<Array<Record<string, unknown>>> {
-  return fetchKeysetDay(cfg, 'erc8004_files', ERC8004_FILE_SELECT, 'fetched_at', day, [], toErc8004FileRow, deps);
+export async function fetchErc8004FilesDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}, known?: IdBounds | null): Promise<Array<Record<string, unknown>>> {
+  return fetchKeysetDay(cfg, 'erc8004_files', ERC8004_FILE_SELECT, 'fetched_at', day, [], toErc8004FileRow, deps, undefined, known);
 }
