@@ -163,6 +163,24 @@ jobs:
             --title "scanner 실패 $(date -u +%F) (${{ github.event.schedule || 'daily dispatch' }})" \
             --body "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
+  # (2026-12-15) scan job 이 취소(job timeout 포함)되면 위 'Open issue on failure' 가 돌지 않는다(failure() 아님).
+  # 12/11·12/12 본 실행이 120분 제한으로 cancelled → 알림 없이 시장판 이틀 누락. 별도 job 으로 취소도 이슈를 연다.
+  notify-cancelled:
+    needs: scan
+    if: always() && needs.scan.result == 'cancelled' && (github.event_name == 'schedule' || inputs.daily)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open issue on cancelled scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "scanner 취소 $(date -u +%F) (${{ github.event.schedule || 'daily dispatch' }})" \
+            --body "scan job cancelled (job timeout 또는 수동 취소). 시장판이 빠졌으면 report.yml 을 day 입력으로 다시 실행. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
   # 관찰을 실제로 저장한 실행 뒤에만 REPORT.md 갱신(예비 실행이 건너뛴 날, dry-run 은 제외)
   report:
     needs: scan

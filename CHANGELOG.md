@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (2026-12-15, scanner 0.6.4: time budget for the daily check)
+- The daily check now stops starting new requests 80 minutes after the run begins (`PROBE_DEADLINE_SEC`, default 4800). Requests already started are completed. Targets not reached are not observed that day; a day without a check is not counted as a failure, and rotating targets come up again in their next turn. The run summary records `probe_skipped_budget` and the hosts those targets belong to.
+- Why: requests go to one host at a time, so a host with many entries sets the length of the run when it slows down. On 2026-12-11 and 2026-12-12 one host with about 800 entries answered in 2.6 to 4.3 seconds per request instead of about 0.04, the run reached the 120-minute job limit and was cancelled after 27,440 of 27,703 and 27,680 of 28,186 targets. Observations made before the cancel were kept; the retry pass and the daily record page for those two days were missing and were rebuilt on 2026-12-15.
+- A cancelled daily run now opens an issue, as a failed run already did.
+
 ### Added (2026-12-10, radar records are public)
 - **Radar records are now part of the public record.** Ten fixed rules ([scanner/RADAR.md](./scanner/RADAR.md)) read Lowdown's daily records and mark facts worth a second look: npm and PyPI packages declared in the MCP Registry that became deprecated, yanked, archived or 404, a new release after at least 180 days without one, a newly declared package that already returned 404 (P1–P7), and tool definitions that changed after at least 7 unchanged comparisons with or without a server version change, or lost tools (R1–R3, fixed sample of 10,000 servers). 2,808 records from 2026-10-15 to 2026-12-08; recorded daily since 2026-10-26 with no missing day.
 - `GET /api/reputation/{target}`: new fields `radar` (per record: `day`, `rule`, `rule_version`, `subject_kind`, `subject`, `means`, `evidence`), `radar_note`, `radar_terms`, and `radar_public_until` when a cut-off is set. New menu `radar`; `install-check` now includes it, and `not_yet_included` is gone because nothing is pending.
