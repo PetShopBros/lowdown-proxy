@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { csvEscape, supabaseHeaders, type SupabaseConfig } from './lib.ts';
 
-export type ArchiveDataset = 'observations' | 'registry_changes' | 'registry_state_snapshot' | 'observations_parquet' | 'stdio_sandbox' | 'radar';
+export type ArchiveDataset = 'observations' | 'registry_changes' | 'registry_state_snapshot' | 'observations_parquet' | 'stdio_sandbox' | 'radar' | 'erc8004_events' | 'erc8004_files';
 
 export interface ManifestEntry {
   dataset: ArchiveDataset;
@@ -22,7 +22,7 @@ export interface ManifestEntry {
 
 export const MANIFEST_FILE = 'MANIFEST.csv';
 export const MANIFEST_COLUMNS = ['dataset', 'day', 'path', 'rows', 'bytes', 'sha256', 'written_at'] as const;
-const DATASETS: readonly ArchiveDataset[] = ['observations', 'registry_changes', 'registry_state_snapshot', 'observations_parquet', 'stdio_sandbox', 'radar'];
+const DATASETS: readonly ArchiveDataset[] = ['observations', 'registry_changes', 'registry_state_snapshot', 'observations_parquet', 'stdio_sandbox', 'radar', 'erc8004_events', 'erc8004_files'];
 
 // 보관 시작일: 관찰은 첫 실행일, Registry 변경은 기준선(10/19) 다음 기록부터 존재
 export const OBSERVATIONS_FROM = '2026-10-06';
@@ -51,6 +51,10 @@ export function pathFor(dataset: ArchiveDataset, day: string): string {
       return `stdio_sandbox/daily/${y}/${m}/${day}.csv.gz`;
     case 'radar':
       return `radar/daily/${y}/${m}/${day}.csv.gz`;
+    case 'erc8004_events':
+      return `erc8004_events/daily/${y}/${m}/${day}.csv.gz`;
+    case 'erc8004_files':
+      return `erc8004_files/daily/${y}/${m}/${day}.csv.gz`;
   }
 }
 
@@ -105,7 +109,10 @@ export function parseManifest(text: string): ManifestEntry[] {
 }
 
 export function serializeManifest(entries: readonly ManifestEntry[]): string {
-  const sorted = [...entries].sort((a, b) => (a.dataset === b.dataset ? a.day.localeCompare(b.day) : a.dataset.localeCompare(b.dataset)));
+  // 같은 날 여러 파일(ERC-8004 이벤트 분할 파일, 2026-12-15)은 경로 순. 기존 항목은 (dataset, day) 가 유일해 순서가 바뀌지 않는다.
+  const sorted = [...entries].sort((a, b) =>
+    a.dataset !== b.dataset ? a.dataset.localeCompare(b.dataset) : a.day !== b.day ? a.day.localeCompare(b.day) : a.path.localeCompare(b.path),
+  );
   const lines = [MANIFEST_COLUMNS.join(',')];
   for (const e of sorted) {
     for (const v of [e.dataset, e.day, e.path, e.sha256, e.written_at]) if (v.includes(',')) throw new Error('MANIFEST.csv: comma in value');
@@ -352,3 +359,212 @@ export async function fetchRadarDay(cfg: SupabaseConfig, day: string, deps: Arch
   return out;
 }
 
+
+// ─────────────────────────────────────────────
+// ERC-8004 신원 등록부 (공개 데이터셋 2개, 2026-12-15 이반 승인)
+// ─────────────────────────────────────────────
+// 원본: erc8004_events(Lowdown 이 그날 수집한 등록부 이벤트), erc8004_files(그날 등록 파일을 열어 본 결과). 둘 다 비공개 테이블.
+//   events: 발행(0번 주소에서 나온) transfer 는 뺀다(등록과 같은 일). 소유자·보낸 주소 열은 읽지도 싣지도 않는다
+//           — 해시로 바꿔도 tx_hash 로 체인에서 되찾을 수 있어 보호가 안 되므로, 지갑 단위 기록을 우리가 만들어 내보내지 않는다(원칙 11).
+//           `data:` URI(등록 파일을 주소 안에 통째로 넣은 것)는 주소를 비우고 해시만. 2048자 넘는 주소도 해시만.
+//   files : 등록 파일 원문(body)은 싣지 않는다. 열렸는지·선언 서비스·x402Support 값·파일 해시·설명문 해시만.
+//   날짜 = 수집 시각(observed_at / fetched_at)의 UTC 날짜. 블록 시각은 저장하지 않는다.
+// 수집 첫 무렵(2026-11-05, 11-18, 11-19)에 체인 이력을 한꺼번에 받아 하루 100만 행이 넘는 날이 있다
+//   → 이벤트는 ERC8004_PART_ROWS 행마다 파일을 나눈다(YYYY-MM-DD.partNN.csv.gz). 그날 파일을 다 쓴 뒤 MANIFEST 에 한꺼번에 올린다.
+//   → 한 번 실행에 읽는 이벤트 행에 상한(ERC8004_EVENTS_RUN_ROWS, 기본 600,000)을 둔다. 그날 첫 날짜는 상한을 넘어도 끝까지 쓴다(날을 쪼개지 않음).
+// 공개 마감일(ERC8004_PUBLIC_UNTIL): stdio·레이다와 같은 규칙.
+
+export const ERC8004_FROM = '2026-11-05';
+export const ERC8004_PART_ROWS = 250_000;
+export const ERC8004_EVENTS_RUN_ROWS = 600_000;
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const URI_MAX = 2048;
+
+export const ERC8004_EVENT_COLUMNS = [
+  'chain_id', 'registry', 'block_number', 'tx_hash', 'log_index', 'kind', 'agent_id',
+  'uri_scheme', 'uri', 'uri_sha256', 'uri_truncated', 'observed_at',
+] as const;
+/** 읽을 열. from_address·actor(주소)는 읽지 않는다. agent_id 는 numeric(78) 이라 문자열로 받는다(정밀도). */
+export const ERC8004_EVENT_SELECT = 'id,chain_id,registry,block_number,tx_hash,log_index,kind,agent_id:agent_id::text,uri,uri_truncated,observed_at';
+/** 발행 transfer 제외 조건(PostgREST). 등록·URI 변경은 kind 로 통과, transfer 는 보낸 주소가 0번이 아닐 때만. */
+export const ERC8004_EVENT_NOT_MINT: [string, string] = ['or', `(kind.neq.transfer,from_address.neq.${ZERO_ADDRESS})`];
+
+export const ERC8004_FILE_COLUMNS = [
+  'chain_id', 'agent_id', 'fetched_at', 'outcome', 'http_status', 'bytes', 'fetch_via',
+  'file_sha256', 'services', 'x402_support', 'description_sha256',
+] as const;
+/** body 전체는 읽지 않고 두 값만 꺼낸다. */
+export const ERC8004_FILE_SELECT =
+  'id,chain_id,agent_id:agent_id::text,fetched_at,outcome,http_status,bytes,sha256,fetch_via,services,' +
+  'x402:body->x402Support,description:body->>description';
+
+export function erc8004PublicUntil(raw: string | undefined): string | null {
+  const v = (raw ?? '').trim();
+  if (v === '') return null;
+  if (!DAY.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) throw new Error(`ERC8004_PUBLIC_UNTIL must be YYYY-MM-DD, got: ${v}`);
+  return v;
+}
+
+export function erc8004PublicDays(now: Date, until: string | null): string[] {
+  const days = closedDays(ERC8004_FROM, now);
+  return until === null ? days : days.filter((d) => d <= until);
+}
+
+/** 분할 파일 경로(1부터). 한 파일이면 pathFor 그대로. */
+export function erc8004EventPaths(day: string, rows: number, partRows = ERC8004_PART_ROWS): string[] {
+  const base = pathFor('erc8004_events', day);
+  if (rows <= partRows) return [base];
+  const n = Math.ceil(rows / partRows);
+  const stem = base.replace(/\.csv\.gz$/, '');
+  return Array.from({ length: n }, (_, i) => `${stem}.part${String(i + 1).padStart(2, '0')}.csv.gz`);
+}
+
+/** 이벤트 계획: 그날 MANIFEST 항목이 하나라도 있으면 끝난 날. 디스크(한 파일 또는 part01)와 어긋나면 conflicts. */
+export function planErc8004EventDays(days: readonly string[], manifest: readonly ManifestEntry[], fileExists: (path: string) => boolean): ArchivePlan {
+  const recorded = new Set(manifest.filter((e) => e.dataset === 'erc8004_events').map((e) => e.day));
+  const todo: string[] = [];
+  const conflicts: string[] = [];
+  for (const day of days) {
+    const single = pathFor('erc8004_events', day);
+    const part1 = erc8004EventPaths(day, ERC8004_PART_ROWS + 1)[0] as string;
+    const inManifest = recorded.has(day);
+    const onDisk = fileExists(single) || fileExists(part1);
+    if (inManifest && onDisk) continue;
+    if (inManifest !== onDisk) conflicts.push(`erc8004_events ${day}: ${inManifest ? 'in MANIFEST but file missing' : 'file exists but not in MANIFEST'}`);
+    else todo.push(day);
+  }
+  return { todo, conflicts };
+}
+
+export function uriScheme(uri: unknown): string {
+  if (typeof uri !== 'string' || uri.trim() === '') return 'none';
+  const m = /^([a-z][a-z0-9+.-]*):/i.exec(uri.trim());
+  const sch = m?.[1]?.toLowerCase();
+  return sch === 'https' || sch === 'http' || sch === 'ipfs' || sch === 'data' ? sch : 'other';
+}
+
+const sha256Hex = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+
+/** erc8004_events 한 행 → 공개 행. 주소 열은 애초에 읽지 않는다. */
+export function toErc8004EventRow(r: Record<string, unknown>): Record<string, unknown> {
+  const isTransfer = r.kind === 'transfer';
+  const uri = typeof r.uri === 'string' ? r.uri : '';
+  const scheme = isTransfer ? '' : uriScheme(uri);
+  const showUri = !isTransfer && uri !== '' && scheme !== 'data' && uri.length <= URI_MAX;
+  return {
+    chain_id: r.chain_id,
+    registry: typeof r.registry === 'string' ? r.registry.toLowerCase() : r.registry,
+    block_number: r.block_number,
+    tx_hash: r.tx_hash,
+    log_index: r.log_index,
+    kind: r.kind,
+    agent_id: r.agent_id,
+    uri_scheme: scheme,
+    uri: showUri ? uri : '',
+    uri_sha256: !isTransfer && uri !== '' ? sha256Hex(uri) : '',
+    uri_truncated: isTransfer ? '' : r.uri_truncated === true,
+    observed_at: r.observed_at,
+  };
+}
+
+/** services → [{name, endpoint, version}] 문자열 값만, 키 순서 고정 JSON. 배열이 아니면 빈 칸. */
+export function erc8004Services(v: unknown): string {
+  if (!Array.isArray(v)) return '';
+  const out: Array<Record<string, string>> = [];
+  for (const it of v) {
+    if (!it || typeof it !== 'object') continue;
+    const o = it as Record<string, unknown>;
+    const pick = (k: string) => (typeof o[k] === 'string' ? (o[k] as string).slice(0, 512) : undefined);
+    const item: Record<string, string> = {};
+    const name = pick('name');
+    const endpoint = pick('endpoint');
+    const version = pick('version');
+    if (name !== undefined) item.name = name;
+    if (endpoint !== undefined) item.endpoint = endpoint;
+    if (version !== undefined) item.version = version;
+    out.push(item);
+  }
+  return JSON.stringify(out);
+}
+
+/** erc8004_files 한 행 → 공개 행. body 원문은 읽지 않고 두 값만 받았다. */
+export function toErc8004FileRow(r: Record<string, unknown>): Record<string, unknown> {
+  const x = r.x402;
+  const desc = typeof r.description === 'string' ? r.description : '';
+  return {
+    chain_id: r.chain_id,
+    agent_id: r.agent_id,
+    fetched_at: r.fetched_at,
+    outcome: r.outcome,
+    http_status: r.http_status,
+    bytes: r.bytes,
+    fetch_via: r.fetch_via,
+    file_sha256: typeof r.sha256 === 'string' ? r.sha256 : '',
+    services: r.outcome === 'ok' ? erc8004Services(r.services) : '',
+    x402_support: x === true ? 'true' : x === false ? 'false' : '',
+    description_sha256: desc !== '' ? sha256Hex(desc) : '',
+  };
+}
+
+/** 하루치를 id 순 keyset 페이지로 읽는다(큰 날에 offset 이 느려지지 않게). 실패는 throw. */
+async function fetchKeysetDay(
+  cfg: SupabaseConfig,
+  table: string,
+  select: string,
+  timeCol: string,
+  day: string,
+  extra: ReadonlyArray<[string, string]>,
+  map: (r: Record<string, unknown>) => Record<string, unknown>,
+  deps: ArchiveIoDeps,
+  onPage?: (n: number) => void,
+): Promise<Array<Record<string, unknown>>> {
+  const f = deps.fetchImpl ?? fetch;
+  const pageSize = deps.pageSize ?? 1000;
+  const r = dayRange(day);
+  const base = `${cfg.url.replace(/\/+$/, '')}/rest/v1/${table}`;
+  const out: Array<Record<string, unknown>> = [];
+  let last: string | null = null;
+  for (;;) {
+    const qs = new URLSearchParams({ select, order: 'id.asc', limit: String(pageSize) });
+    qs.append(timeCol, `gte.${r.start}`);
+    qs.append(timeCol, `lt.${r.end}`);
+    for (const [k, v] of extra) qs.append(k, v);
+    if (last !== null) qs.append('id', `gt.${last}`);
+    let res: Response;
+    try {
+      res = await f(`${base}?${qs.toString()}`, { headers: supabaseHeaders(cfg.key, { Accept: 'application/json' }), signal: AbortSignal.timeout(60_000) });
+    } catch {
+      throw new Error(`${table} read failed: network`);
+    }
+    if (!res.ok) throw new Error(`${table} read failed: HTTP ${res.status}`);
+    const page = (await res.json()) as Array<Record<string, unknown>>;
+    if (!Array.isArray(page)) throw new Error(`${table} read failed: unexpected response`);
+    for (const row of page) out.push(map(row));
+    onPage?.(out.length);
+    if (page.length < pageSize) break;
+    const id = page[page.length - 1]?.id;
+    if (typeof id !== 'number' && typeof id !== 'string') throw new Error(`${table} read failed: no id`);
+    last = String(id);
+  }
+  return out;
+}
+
+export function erc8004EventDayFilters(day: string): Array<[string, string]> {
+  return [...observationDayFilters(day), ERC8004_EVENT_NOT_MINT];
+}
+
+export function erc8004FileDayFilters(day: string): Array<[string, string]> {
+  const r = dayRange(day);
+  return [
+    ['fetched_at', `gte.${r.start}`],
+    ['fetched_at', `lt.${r.end}`],
+  ];
+}
+
+export async function fetchErc8004EventsDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}, onPage?: (n: number) => void): Promise<Array<Record<string, unknown>>> {
+  return fetchKeysetDay(cfg, 'erc8004_events', ERC8004_EVENT_SELECT, 'observed_at', day, [ERC8004_EVENT_NOT_MINT], toErc8004EventRow, deps, onPage);
+}
+
+export async function fetchErc8004FilesDay(cfg: SupabaseConfig, day: string, deps: ArchiveIoDeps = {}): Promise<Array<Record<string, unknown>>> {
+  return fetchKeysetDay(cfg, 'erc8004_files', ERC8004_FILE_SELECT, 'fetched_at', day, [], toErc8004FileRow, deps);
+}

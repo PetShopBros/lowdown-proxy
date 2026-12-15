@@ -14,6 +14,19 @@ import {
   serializeManifest,
   snapshotDue,
   toCsv,
+  ERC8004_EVENT_COLUMNS,
+  ERC8004_FILE_COLUMNS,
+  ERC8004_EVENT_SELECT,
+  erc8004EventPaths,
+  erc8004PublicDays,
+  erc8004PublicUntil,
+  erc8004Services,
+  fetchErc8004EventsDay,
+  fetchErc8004FilesDay,
+  planErc8004EventDays,
+  toErc8004EventRow,
+  toErc8004FileRow,
+  uriScheme,
 } from './archive-lib.ts';
 
 const cfg = { url: 'https://x.supabase.co', key: 'sb_secret_test' };
@@ -289,5 +302,117 @@ describe('레이다 기록 데이터셋 (2026-12-10)', () => {
     assert.doesNotMatch(u.searchParams.get('select')!, /published|created_at/);
     const err = (async () => new Response('no', { status: 401 })) as unknown as typeof fetch;
     await assert.rejects(fetchRadarDay(cfg, '2026-12-01', { fetchImpl: err }), /HTTP 401/);
+  });
+});
+
+describe('ERC-8004 데이터셋 (2026-12-15)', () => {
+  test('경로: 하루 한 파일, 큰 날은 part01.. 로 나눔', () => {
+    assert.equal(pathFor('erc8004_events', '2026-11-19'), 'erc8004_events/daily/2026/11/2026-11-19.csv.gz');
+    assert.equal(pathFor('erc8004_files', '2026-12-14'), 'erc8004_files/daily/2026/12/2026-12-14.csv.gz');
+    assert.deepEqual(erc8004EventPaths('2026-12-14', 1298), ['erc8004_events/daily/2026/12/2026-12-14.csv.gz']);
+    const p = erc8004EventPaths('2026-11-19', 1_128_091);
+    assert.equal(p.length, 5);
+    assert.equal(p[0], 'erc8004_events/daily/2026/11/2026-11-19.part01.csv.gz');
+    assert.equal(p[4], 'erc8004_events/daily/2026/11/2026-11-19.part05.csv.gz');
+    assert.deepEqual(erc8004EventPaths('2026-11-19', 250_000), ['erc8004_events/daily/2026/11/2026-11-19.csv.gz']);
+  });
+
+  test('계획: 분할 파일도 끝난 날로 보고, 디스크·MANIFEST 어긋남은 충돌', () => {
+    const m = [
+      entry({ dataset: 'erc8004_events', day: '2026-11-18', path: 'erc8004_events/daily/2026/11/2026-11-18.part01.csv.gz' }),
+      entry({ dataset: 'erc8004_events', day: '2026-11-18', path: 'erc8004_events/daily/2026/11/2026-11-18.part02.csv.gz' }),
+    ];
+    const disk = new Set(['erc8004_events/daily/2026/11/2026-11-18.part01.csv.gz', 'erc8004_events/daily/2026/11/2026-11-20.csv.gz']);
+    const plan = planErc8004EventDays(['2026-11-18', '2026-11-19', '2026-11-20'], m, (p) => disk.has(p));
+    assert.deepEqual(plan.todo, ['2026-11-19']);
+    assert.equal(plan.conflicts.length, 1);
+    assert.match(plan.conflicts[0] as string, /2026-11-20: file exists but not in MANIFEST/);
+  });
+
+  test('MANIFEST: 새 데이터셋 읽기, 같은 날 분할 파일은 경로 순', () => {
+    const a = entry({ dataset: 'erc8004_events', day: '2026-11-18', path: 'erc8004_events/daily/2026/11/2026-11-18.part02.csv.gz' });
+    const b = entry({ dataset: 'erc8004_events', day: '2026-11-18', path: 'erc8004_events/daily/2026/11/2026-11-18.part01.csv.gz' });
+    const c = entry({ dataset: 'erc8004_files', day: '2026-11-05', path: 'erc8004_files/daily/2026/11/2026-11-05.csv.gz' });
+    const text = serializeManifest([a, c, b]);
+    const back = parseManifest(text);
+    assert.deepEqual(back.map((e) => e.path), [b.path, a.path, c.path]);
+  });
+
+  test('공개 날짜: 11-05 부터 어제까지, 마감일 형식이 틀리면 멈춤', () => {
+    const days = erc8004PublicDays(new Date('2026-11-08T01:00:00Z'), null);
+    assert.deepEqual(days, ['2026-11-05', '2026-11-06', '2026-11-07']);
+    assert.deepEqual(erc8004PublicDays(new Date('2026-11-08T01:00:00Z'), '2026-11-06'), ['2026-11-05', '2026-11-06']);
+    assert.equal(erc8004PublicUntil(''), null);
+    assert.throws(() => erc8004PublicUntil('2026/12/31'));
+  });
+
+  test('이벤트 행: 주소 열 없음, data: URI 는 해시만, transfer 는 URI 칸 비움', () => {
+    assert.ok(!ERC8004_EVENT_SELECT.includes('from_address') && !ERC8004_EVENT_SELECT.includes('actor'));
+    assert.ok(!(ERC8004_EVENT_COLUMNS as readonly string[]).some((c) => /owner|from|actor|address/.test(c)));
+    const base = { chain_id: 8453, registry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432', block_number: 1, tx_hash: '0xab', log_index: 0, agent_id: '42', observed_at: '2026-12-14T05:23:00+00:00' };
+    const reg = toErc8004EventRow({ ...base, kind: 'registered', uri: 'https://a.example/agent.json', uri_truncated: false });
+    assert.equal(reg.uri_scheme, 'https');
+    assert.equal(reg.uri, 'https://a.example/agent.json');
+    assert.match(String(reg.uri_sha256), /^[0-9a-f]{64}$/);
+    assert.equal(reg.registry, '0x8004a169fb4a3325136eb29fa0ceb6d2e539a432');
+    const data = toErc8004EventRow({ ...base, kind: 'uri_updated', uri: 'data:application/json;base64,eyJhIjoxfQ==', uri_truncated: false });
+    assert.equal(data.uri_scheme, 'data');
+    assert.equal(data.uri, '');
+    assert.match(String(data.uri_sha256), /^[0-9a-f]{64}$/);
+    const tr = toErc8004EventRow({ ...base, kind: 'transfer', uri: null, uri_truncated: false });
+    assert.deepEqual([tr.uri_scheme, tr.uri, tr.uri_sha256, tr.uri_truncated], ['', '', '', '']);
+    const long = toErc8004EventRow({ ...base, kind: 'registered', uri: `https://x/${'a'.repeat(3000)}`, uri_truncated: false });
+    assert.equal(long.uri, '');
+    assert.equal(uriScheme('ipfs://bafy'), 'ipfs');
+    assert.equal(uriScheme('ar://x'), 'other');
+    assert.equal(uriScheme(null), 'none');
+  });
+
+  test('파일 행: 원문 없음, 서비스는 세 값만, x402 값과 설명 해시', () => {
+    assert.ok(!(ERC8004_FILE_COLUMNS as readonly string[]).includes('body'));
+    assert.equal(erc8004Services([{ name: 'MCP', endpoint: 'https://m/mcp', version: '2025-06-18', secret: 'x' }, 'bad', { name: 3 }]), '[{"name":"MCP","endpoint":"https://m/mcp","version":"2025-06-18"},{}]');
+    assert.equal(erc8004Services({ name: 'x' }), '');
+    const ok = toErc8004FileRow({ chain_id: 8453, agent_id: '7', fetched_at: 't', outcome: 'ok', http_status: 200, bytes: 10, fetch_via: 'https', sha256: 'f'.repeat(64), services: [{ name: 'A2A', endpoint: 'https://a' }], x402: true, description: 'hello' });
+    assert.equal(ok.x402_support, 'true');
+    assert.equal(ok.description_sha256, '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824');
+    assert.equal(ok.services, '[{"name":"A2A","endpoint":"https://a"}]');
+    const bad = toErc8004FileRow({ chain_id: 1, agent_id: '8', fetched_at: 't', outcome: 'timeout', http_status: null, bytes: null, fetch_via: 'https', sha256: null, services: null, x402: null, description: null });
+    assert.deepEqual([bad.services, bad.x402_support, bad.description_sha256, bad.file_sha256], ['', '', '', '']);
+  });
+
+  test('이벤트 읽기: id keyset 페이지, 발행 transfer 제외 조건, 주소 열은 요청하지 않음', async () => {
+    const urls: string[] = [];
+    const pages = [
+      [{ id: 1, kind: 'registered', uri: 'https://a', chain_id: 8453 }, { id: 2, kind: 'transfer', uri: null, chain_id: 8453 }],
+      [{ id: 5, kind: 'uri_updated', uri: 'ipfs://b', chain_id: 8453 }],
+    ];
+    const fetchImpl = (async (u: string) => {
+      urls.push(u);
+      return new Response(JSON.stringify(pages.shift() ?? []), { status: 200 });
+    }) as unknown as typeof fetch;
+    const rows = await fetchErc8004EventsDay(cfg, '2026-12-14', { fetchImpl, pageSize: 2 });
+    assert.equal(rows.length, 3);
+    assert.equal(urls.length, 2);
+    const q0 = new URL(urls[0] as string).searchParams;
+    assert.equal(q0.get('or'), '(kind.neq.transfer,from_address.neq.0x0000000000000000000000000000000000000000)');
+    assert.ok(!(q0.get('select') ?? '').includes('from_address'));
+    assert.equal(q0.get('order'), 'id.asc');
+    assert.equal(q0.get('id'), null);
+    assert.equal(new URL(urls[1] as string).searchParams.get('id'), 'gt.2');
+    const gz = gzipFile(toCsv(ERC8004_EVENT_COLUMNS, rows));
+    assert.match(gunzipSync(gz.data).toString('utf8').split('\n')[0] as string, /^chain_id,registry,block_number,tx_hash/);
+  });
+
+  test('파일 읽기: fetched_at 하루 범위, body 는 두 값만 요청', async () => {
+    let url = '';
+    const fetchImpl = (async (u: string) => {
+      url = u;
+      return new Response('[]', { status: 200 });
+    }) as unknown as typeof fetch;
+    assert.deepEqual(await fetchErc8004FilesDay(cfg, '2026-12-14', { fetchImpl }), []);
+    const q = new URL(url).searchParams;
+    assert.deepEqual(q.getAll('fetched_at'), ['gte.2026-12-14T00:00:00.000Z', 'lt.2026-12-15T00:00:00.000Z']);
+    assert.ok((q.get('select') ?? '').includes('x402:body->x402Support'));
+    assert.ok(!/(^|,)body(,|$)/.test(q.get('select') ?? ''));
   });
 });

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-15, ERC-8004 records are public)
+- Two daily datasets in [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data), from 2026-11-05, listed in `MANIFEST.csv`, signed daily and copied to Hugging Face:
+  - `erc8004_events/daily/`: ERC-8004 identity registry events Lowdown collected each day on Base and Ethereum (registrations, URI updates, transfers other than the mint). `data:` URIs are kept as a hash only. Owner and sender addresses are not published. Days with more than 250,000 rows are split into `YYYY-MM-DD.partNN.csv.gz`; the first days of collection hold earlier chain history.
+  - `erc8004_files/daily/`: each attempt to read a registration file — outcome, declared services (`name`, `endpoint`, `version`), `x402Support` value, and hashes of the file and its description. The file text is not published.
+- A run reads at most 600,000 event rows (`ERC8004_EVENTS_RUN_ROWS`); the first day of a run is always finished, so the earlier history is written over a few days. Publication switch: `ERC8004_PUBLIC_UNTIL`, as for the stdio sandbox and the radar.
+- `MANIFEST.csv` lists several files for one day in path order.
+
 ### Changed (2026-12-15, scanner 0.6.4: time budget for the daily check)
 - The daily check now stops starting new requests 80 minutes after the run begins (`PROBE_DEADLINE_SEC`, default 4800). Requests already started are completed. Targets not reached are not observed that day; a day without a check is not counted as a failure, and rotating targets come up again in their next turn. The run summary records `probe_skipped_budget` and the hosts those targets belong to.
 - Why: requests go to one host at a time, so a host with many entries sets the length of the run when it slows down. On 2026-12-11 and 2026-12-12 one host with about 800 entries answered in 2.6 to 4.3 seconds per request instead of about 0.04, the run reached the 120-minute job limit and was cancelled after 27,440 of 27,703 and 27,680 of 28,186 targets. Observations made before the cancel were kept; the retry pass and the daily record page for those two days were missing and were rebuilt on 2026-12-15.

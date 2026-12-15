@@ -3,6 +3,8 @@
 // 필수 환경변수: LOWDOWN_SUPABASE_URL, LOWDOWN_SCANNER_KEY
 // 선택 환경변수: SANDBOX_PUBLIC_UNTIL (YYYY-MM-DD) — stdio 샌드박스 공개 데이터셋의 마감일(그날 포함). 비우면 마감 없음.
 //              RADAR_PUBLIC_UNTIL (YYYY-MM-DD) — 레이다 공개 데이터셋의 마감일(그날 포함). 비우면 마감 없음.
+//              ERC8004_PUBLIC_UNTIL (YYYY-MM-DD) — ERC-8004 공개 데이터셋 2개의 마감일(그날 포함). 비우면 마감 없음.
+//              ERC8004_EVENTS_RUN_ROWS — 한 번 실행에 읽을 ERC-8004 이벤트 행 상한(기본 600000). 첫 날은 상한을 넘어도 끝까지.
 // 규칙: 한 번 쓴 파일은 다시 쓰지 않는다. DB 행 수와 다르면 쓰지 않고 실패한다.
 //       디스크와 MANIFEST 가 어긋나면 아무것도 쓰지 않고 실패한다(사람이 확인).
 
@@ -12,6 +14,17 @@ import {
   closedDays,
   countRows,
   dayRange,
+  ERC8004_EVENT_COLUMNS,
+  ERC8004_EVENTS_RUN_ROWS,
+  ERC8004_FILE_COLUMNS,
+  ERC8004_PART_ROWS,
+  erc8004EventDayFilters,
+  erc8004EventPaths,
+  erc8004FileDayFilters,
+  erc8004PublicDays,
+  erc8004PublicUntil,
+  fetchErc8004EventsDay,
+  fetchErc8004FilesDay,
   fetchRegistryChangesDay,
   fetchRadarDay,
   fetchSandboxRunsDay,
@@ -23,6 +36,7 @@ import {
   parseManifest,
   pathFor,
   planDays,
+  planErc8004EventDays,
   REGISTRY_CHANGE_COLUMNS,
   REGISTRY_CHANGES_FROM,
   RADAR_COLUMNS,
@@ -86,11 +100,23 @@ async function main(): Promise<void> {
     fail(e instanceof Error ? e.message : 'RADAR_PUBLIC_UNTIL invalid');
   }
   const rdrPlan = planDays('radar', radarPublicDays(now, radarUntil), manifest, exists);
-  const conflicts = [...obsPlan.conflicts, ...chgPlan.conflicts, ...sbxPlan.conflicts, ...rdrPlan.conflicts];
+  let ercUntil: string | null;
+  try {
+    ercUntil = erc8004PublicUntil(process.env.ERC8004_PUBLIC_UNTIL);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : 'ERC8004_PUBLIC_UNTIL invalid');
+  }
+  const ercDays = erc8004PublicDays(now, ercUntil);
+  const evtPlan = planErc8004EventDays(ercDays, manifest, exists);
+  const filPlan = planDays('erc8004_files', ercDays, manifest, exists);
+  const evtBudgetRaw = process.env.ERC8004_EVENTS_RUN_ROWS?.trim();
+  const evtBudget = evtBudgetRaw ? Number.parseInt(evtBudgetRaw, 10) : ERC8004_EVENTS_RUN_ROWS;
+  if (!(evtBudget > 0)) fail(`ERC8004_EVENTS_RUN_ROWS 값이 올바르지 않습니다: ${evtBudgetRaw}`);
+  const conflicts = [...obsPlan.conflicts, ...chgPlan.conflicts, ...sbxPlan.conflicts, ...rdrPlan.conflicts, ...evtPlan.conflicts, ...filPlan.conflicts];
   for (const e of manifest) if (!exists(e.path)) conflicts.push(`${e.path}: in MANIFEST but file missing`);
   if (conflicts.length > 0) fail(`보관 파일과 MANIFEST 가 어긋납니다(아무것도 쓰지 않음):\n${[...new Set(conflicts)].join('\n')}`);
 
-  console.log(`plan: observations ${obsPlan.todo.length} day(s), registry_changes ${chgPlan.todo.length} day(s), stdio_sandbox ${sbxPlan.todo.length} day(s) (public until ${sandboxUntil ?? 'no cutoff'}), radar ${rdrPlan.todo.length} day(s) (public until ${radarUntil ?? 'no cutoff'}), dry_run=${dryRun}`);
+  console.log(`plan: observations ${obsPlan.todo.length} day(s), registry_changes ${chgPlan.todo.length} day(s), stdio_sandbox ${sbxPlan.todo.length} day(s) (public until ${sandboxUntil ?? 'no cutoff'}), radar ${rdrPlan.todo.length} day(s) (public until ${radarUntil ?? 'no cutoff'}), erc8004_events ${evtPlan.todo.length} day(s), erc8004_files ${filPlan.todo.length} day(s) (public until ${ercUntil ?? 'no cutoff'}), dry_run=${dryRun}`);
 
   const write = (entry: Omit<ManifestEntry, 'written_at'>, data: Buffer) => {
     const full = join(outDir, entry.path);
@@ -99,6 +125,19 @@ async function main(): Promise<void> {
     renameSync(`${full}.tmp`, full);
     manifest.push({ ...entry, written_at: new Date().toISOString() });
     writeFileSync(manifestPath, serializeManifest(manifest)); // 하루씩 진행분을 남긴다
+  };
+
+  // 한 날을 여러 파일로 쓸 때: 파일을 다 쓴 뒤 MANIFEST 에 한꺼번에 올린다(중간에 멈추면 그날은 MANIFEST 에 없음 → 다음 실행이 충돌로 알림)
+  const writeDay = (entries: Array<{ entry: Omit<ManifestEntry, 'written_at'>; data: Buffer }>) => {
+    for (const { entry, data } of entries) {
+      const full = join(outDir, entry.path);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(`${full}.tmp`, data);
+      renameSync(`${full}.tmp`, full);
+    }
+    const at = new Date().toISOString();
+    for (const { entry } of entries) manifest.push({ ...entry, written_at: at });
+    writeFileSync(manifestPath, serializeManifest(manifest));
   };
 
   let written = 0;
@@ -152,6 +191,50 @@ async function main(): Promise<void> {
     written++;
   }
 
+  // 2-3) ERC-8004 등록부 이벤트 — 날짜별 CSV.gz, 큰 날은 ERC8004_PART_ROWS 행마다 나눔 (2026-12-15)
+  let evtRows = 0;
+  let evtDeferred = 0;
+  const evtTodo = evtPlan.todo.slice(0, maxDays);
+  for (const [i, day] of evtTodo.entries()) {
+    const count = await countRows(cfg, 'erc8004_events', erc8004EventDayFilters(day));
+    if (evtRows > 0 && evtRows + count > evtBudget) {
+      evtDeferred = evtTodo.length - i;
+      console.log(`erc8004_events: 이번 실행 상한 ${evtBudget}행 — ${day} 부터 ${evtDeferred}일은 다음 실행에서`);
+      break;
+    }
+    let lastLog = 0;
+    const rows = await fetchErc8004EventsDay(cfg, day, {}, (n) => {
+      if (n - lastLog >= 100_000) {
+        lastLog = n;
+        console.log(`erc8004_events ${day}: ${n}/${count}`);
+      }
+    });
+    if (rows.length !== count) fail(`erc8004_events ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
+    const paths = erc8004EventPaths(day, rows.length);
+    const parts = paths.map((path, k) => {
+      const chunk = paths.length === 1 ? rows : rows.slice(k * ERC8004_PART_ROWS, (k + 1) * ERC8004_PART_ROWS);
+      const gz = gzipFile(toCsv(ERC8004_EVENT_COLUMNS, chunk));
+      return { entry: { dataset: 'erc8004_events' as const, day, path, rows: chunk.length, bytes: gz.bytes, sha256: gz.sha256 }, data: gz.data };
+    });
+    console.log(`erc8004_events ${day}: ${rows.length} rows, ${parts.length} file(s), ${parts.reduce((a, p) => a + p.entry.bytes, 0)} B`);
+    dayFiles++;
+    evtRows += rows.length;
+    if (!dryRun) writeDay(parts);
+    written += parts.length;
+  }
+
+  // 2-4) ERC-8004 등록 파일 확인 결과 — 날짜별 CSV.gz (원문 없이, 2026-12-15)
+  for (const day of filPlan.todo.slice(0, maxDays)) {
+    const rows = await fetchErc8004FilesDay(cfg, day);
+    const count = await countRows(cfg, 'erc8004_files', erc8004FileDayFilters(day));
+    if (rows.length !== count) fail(`erc8004_files ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
+    const gz = gzipFile(toCsv(ERC8004_FILE_COLUMNS, rows));
+    console.log(`erc8004_files ${day}: ${rows.length} rows, ${gz.bytes} B`);
+    dayFiles++;
+    if (!dryRun) write({ dataset: 'erc8004_files', day, path: pathFor('erc8004_files', day), rows: rows.length, bytes: gz.bytes, sha256: gz.sha256 }, gz.data);
+    written++;
+  }
+
   // 3) Registry 상태 스냅샷 — 매달 1회 (변경 이벤트만으로는 기준선을 복원할 수 없으므로)
   const snapDay = snapshotDue(manifest, now);
   if (snapDay && !exists(pathFor('registry_state_snapshot', snapDay))) {
@@ -178,7 +261,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const left = obsPlan.todo.length + chgPlan.todo.length + sbxPlan.todo.length + rdrPlan.todo.length - dayFiles;
+  const left = obsPlan.todo.length + chgPlan.todo.length + sbxPlan.todo.length + rdrPlan.todo.length + evtPlan.todo.length + filPlan.todo.length - dayFiles;
   console.log(`archive done: written ${written}${dryRun ? ' (dry-run, not written)' : ''}, remaining ${Math.max(0, left)}, audit_mismatch ${mismatch}`);
   setOutput('written', written);
   setOutput('audit_mismatch', mismatch);

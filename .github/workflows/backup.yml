@@ -30,7 +30,7 @@ jobs:
   archive:
     # ubuntu-latest 는 2026-10-19부터 26.04로 바뀐다. 검증 전까지 24.04 고정.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -71,6 +71,8 @@ jobs:
           SANDBOX_PUBLIC_UNTIL: ${{ vars.SANDBOX_PUBLIC_UNTIL }}
           # 레이다 공개 마감일(2026-12-10, 같은 방식). Vercel 의 RADAR_PUBLIC_UNTIL 과 같은 날짜(scanner/archive-lib.ts radarPublicUntil).
           RADAR_PUBLIC_UNTIL: ${{ vars.RADAR_PUBLIC_UNTIL }}
+          # ERC-8004 공개 마감일(2026-12-15, 같은 방식, scanner/archive-lib.ts erc8004PublicUntil). 비우면 마감 없음.
+          ERC8004_PUBLIC_UNTIL: ${{ vars.ERC8004_PUBLIC_UNTIL }}
 
       - name: Monthly Parquet (closed months)
         run: python scanner/archive_parquet.py data-repo ${{ inputs.dry_run && '--dry-run' || '' }}

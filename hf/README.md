@@ -17,6 +17,10 @@ configs:
   data_files: "registry_changes/daily/*/*/*.csv.gz"
 - config_name: radar
   data_files: "radar/daily/*/*/*.csv.gz"
+- config_name: erc8004_events
+  data_files: "erc8004_events/daily/*/*/*.csv.gz"
+- config_name: erc8004_files
+  data_files: "erc8004_files/daily/*/*/*.csv.gz"
 ---
 # lowdown-data
 
@@ -39,6 +43,8 @@ This repository holds the public output of the Lowdown Scanner: a daily summary 
 | `registry_state/snapshots/YYYY-MM-DD.csv.gz` | Full state of Registry declarations as recorded on that day | Once a month |
 | `stdio_sandbox/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | stdio sandbox runs: npm and PyPI packages that the Registry declares with `stdio` transport, installed and started once in an isolated sandbox (from 2026-10-23). Columns are listed below. | Daily, for the previous UTC day |
 | `radar/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | Radar records: facts marked by ten fixed rules about declared packages and tool definitions (from 2026-10-15). Columns are listed below. | Daily, for the UTC day before yesterday |
+| `erc8004_events/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | ERC-8004 identity registry events that Lowdown collected that day: registrations, URI updates and ownership transfers on Base and Ethereum (from 2026-11-05). Days with more than 250,000 rows are split into `YYYY-MM-DD.partNN.csv.gz`. Columns are listed below. | Daily, for the previous UTC day |
+| `erc8004_files/daily/YYYY/MM/YYYY-MM-DD.csv.gz` | ERC-8004 registration files that Lowdown opened that day: whether the file could be read, the services it declares and its `x402Support` value (from 2026-11-05). Columns are listed below. | Daily, for the previous UTC day |
 | [`MANIFEST.csv`](MANIFEST.csv) | One line per archived file: `dataset`, `day`, `path`, `rows`, `bytes`, `sha256`, `written_at` | With every new file |
 | `LICENSE` | CC BY 4.0 | |
 
@@ -145,6 +151,42 @@ The radar reads the records above every day with ten fixed rules and writes down
 Package rules cover npm and PyPI packages declared in the MCP Registry; tool-definition rules cover the fixed sample of 10,000 remote servers observed every day. Recorded daily since 2026-10-26; records from 2026-10-15 to 2026-10-25 were computed from existing observations when the radar started. A record is a fact under the rule, not a judgment of the package, the server or its operator, and no record does not mean nothing happened. 2,808 records as of 2026-12-08.
 
 Terms: records published from 2026-12-10 are released under CC BY 4.0 and stay published. Records made after a later date may be offered under different terms; that date will be announced in advance, and files already here stay here.
+
+## ERC-8004 columns
+
+[ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) gives each registered agent an on-chain identity that points to a registration file. Registration is open to anyone, so an entry is a self-declaration, not a verified identity. Lowdown records what was declared and what it found when it looked: whether the registration file opened, and, through the Scanner rows with `source = scanner_declared`, whether a declared MCP endpoint answered. It gives no score or ranking.
+
+`erc8004_events` — one row per registry event, dated by the UTC day Lowdown collected it (block times are not stored; the first days of collection, 2026-11-05, 2026-11-18 and 2026-11-19, contain earlier chain history). Transfers out of the zero address (the mint that comes with every registration) are left out.
+
+| Column | Meaning |
+|---|---|
+| `chain_id` | 8453 (Base) or 1 (Ethereum) |
+| `registry` | Identity registry contract address (lowercase) |
+| `block_number`, `tx_hash`, `log_index` | Where the event is on chain, so it can be checked there |
+| `kind` | `registered`, `uri_updated` or `transfer` |
+| `agent_id` | The agent's number in that registry |
+| `uri_scheme` | `https`, `http`, `ipfs`, `data`, `other` or `none` (empty for transfers) |
+| `uri` | The registration file address. Empty for `data:` URIs (the file inside the address) and for addresses over 2,048 characters |
+| `uri_sha256` | SHA-256 of the full URI as recorded, including `data:` URIs |
+| `uri_truncated` | `true` when the URI was over 64 KB and Lowdown kept only its first part (the hash is of that part) |
+| `observed_at` | When Lowdown collected the event |
+
+Owner and sender addresses are not part of this dataset. They are public on chain, but Lowdown does not publish wallet-level records of its own.
+
+`erc8004_files` — one row per attempt to read a registration file.
+
+| Column | Meaning |
+|---|---|
+| `chain_id`, `agent_id` | The agent |
+| `fetched_at` | When Lowdown read the file |
+| `outcome` | `ok`, `empty_uri`, `unsupported_scheme`, `private_host`, `http_error`, `timeout`, `network`, `too_large`, `invalid_json`, `not_object` or `uri_truncated` |
+| `http_status`, `bytes`, `fetch_via` | Response status, size, and how it was read (`https`, `ipfs_gateway` or `data`) |
+| `file_sha256` | SHA-256 of the file as read |
+| `services` | When `ok`: the declared services as JSON, each with `name`, `endpoint` and `version` only |
+| `x402_support` | The file's `x402Support` value: `true`, `false`, or empty when absent or not a boolean. A declaration, not a check that payment works |
+| `description_sha256` | SHA-256 of the description text. The text itself and the rest of the file are not included; the hash lets repeated descriptions be counted |
+
+Terms: records published from 2026-12-15 are released under CC BY 4.0 and stay published. Records made after a later date may be offered under different terms; that date will be announced in advance, and files already here stay here.
 
 ## Copies
 
