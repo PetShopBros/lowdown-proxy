@@ -506,7 +506,33 @@ export function toErc8004FileRow(r: Record<string, unknown>): Record<string, unk
   };
 }
 
-/** 하루치를 id 순 keyset 페이지로 읽는다(큰 날에 offset 이 느려지지 않게). 실패는 throw. */
+/** 하루치 id 최소·최대(lowdown_archive_id_bounds, supabase/2026-12-15_erc8004_archive.sql). 행이 없으면 null. 실패는 throw. */
+export async function fetchIdBounds(cfg: SupabaseConfig, table: string, day: string, deps: ArchiveIoDeps = {}): Promise<{ lo: string; hi: string } | null> {
+  const f = deps.fetchImpl ?? fetch;
+  const r = dayRange(day);
+  let res: Response;
+  try {
+    res = await f(`${cfg.url.replace(/\/+$/, '')}/rest/v1/rpc/lowdown_archive_id_bounds`, {
+      method: 'POST',
+      headers: supabaseHeaders(cfg.key, { Accept: 'application/json', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ p_table: table, p_from: r.start, p_to: r.end }),
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch {
+    throw new Error(`${table} id bounds failed: network`);
+  }
+  if (!res.ok) throw new Error(`${table} id bounds failed: HTTP ${res.status}`);
+  const body = (await res.json()) as Array<{ lo: unknown; hi: unknown }>;
+  const row = Array.isArray(body) ? body[0] : undefined;
+  if (!row || row.lo === null || row.hi === null || row.lo === undefined || row.hi === undefined) return null;
+  return { lo: String(row.lo), hi: String(row.hi) };
+}
+
+/**
+ * 하루치를 id 순 keyset 페이지로 읽는다. 먼저 그날의 id 범위를 구해 그 안에서만 읽는다
+ * (범위 없이 읽으면 마지막 페이지가 표 끝까지 훑어 시간 초과 — 12/15 첫 dry-run).
+ * 날짜 조건도 함께 건다(범위 안에 다른 날 행이 섞여도 빠짐). 실패는 throw.
+ */
 async function fetchKeysetDay(
   cfg: SupabaseConfig,
   table: string,
@@ -523,13 +549,16 @@ async function fetchKeysetDay(
   const r = dayRange(day);
   const base = `${cfg.url.replace(/\/+$/, '')}/rest/v1/${table}`;
   const out: Array<Record<string, unknown>> = [];
+  const bounds = await fetchIdBounds(cfg, table, day, deps);
+  if (bounds === null) return out;
   let last: string | null = null;
   for (;;) {
     const qs = new URLSearchParams({ select, order: 'id.asc', limit: String(pageSize) });
     qs.append(timeCol, `gte.${r.start}`);
     qs.append(timeCol, `lt.${r.end}`);
     for (const [k, v] of extra) qs.append(k, v);
-    if (last !== null) qs.append('id', `gt.${last}`);
+    qs.append('id', last === null ? `gte.${bounds.lo}` : `gt.${last}`);
+    qs.append('id', `lte.${bounds.hi}`);
     let res: Response;
     try {
       res = await f(`${base}?${qs.toString()}`, { headers: supabaseHeaders(cfg.key, { Accept: 'application/json' }), signal: AbortSignal.timeout(60_000) });

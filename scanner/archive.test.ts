@@ -386,19 +386,25 @@ describe('ERC-8004 데이터셋 (2026-12-15)', () => {
       [{ id: 1, kind: 'registered', uri: 'https://a', chain_id: 8453 }, { id: 2, kind: 'transfer', uri: null, chain_id: 8453 }],
       [{ id: 5, kind: 'uri_updated', uri: 'ipfs://b', chain_id: 8453 }],
     ];
-    const fetchImpl = (async (u: string) => {
+    let rpcBody = '';
+    const fetchImpl = (async (u: string, init?: RequestInit) => {
+      if (u.includes('/rpc/lowdown_archive_id_bounds')) {
+        rpcBody = String(init?.body ?? '');
+        return new Response(JSON.stringify([{ lo: 1, hi: 5 }]), { status: 200 });
+      }
       urls.push(u);
       return new Response(JSON.stringify(pages.shift() ?? []), { status: 200 });
     }) as unknown as typeof fetch;
     const rows = await fetchErc8004EventsDay(cfg, '2026-12-14', { fetchImpl, pageSize: 2 });
     assert.equal(rows.length, 3);
     assert.equal(urls.length, 2);
+    assert.deepEqual(JSON.parse(rpcBody), { p_table: 'erc8004_events', p_from: '2026-12-14T00:00:00.000Z', p_to: '2026-12-15T00:00:00.000Z' });
     const q0 = new URL(urls[0] as string).searchParams;
     assert.equal(q0.get('or'), '(kind.neq.transfer,from_address.neq.0x0000000000000000000000000000000000000000)');
     assert.ok(!(q0.get('select') ?? '').includes('from_address'));
     assert.equal(q0.get('order'), 'id.asc');
-    assert.equal(q0.get('id'), null);
-    assert.equal(new URL(urls[1] as string).searchParams.get('id'), 'gt.2');
+    assert.deepEqual(q0.getAll('id'), ['gte.1', 'lte.5']);
+    assert.deepEqual(new URL(urls[1] as string).searchParams.getAll('id'), ['gt.2', 'lte.5']);
     const gz = gzipFile(toCsv(ERC8004_EVENT_COLUMNS, rows));
     assert.match(gunzipSync(gz.data).toString('utf8').split('\n')[0] as string, /^chain_id,registry,block_number,tx_hash/);
   });
@@ -406,6 +412,7 @@ describe('ERC-8004 데이터셋 (2026-12-15)', () => {
   test('파일 읽기: fetched_at 하루 범위, body 는 두 값만 요청', async () => {
     let url = '';
     const fetchImpl = (async (u: string) => {
+      if (u.includes('/rpc/')) return new Response(JSON.stringify([{ lo: 10, hi: 20 }]), { status: 200 });
       url = u;
       return new Response('[]', { status: 200 });
     }) as unknown as typeof fetch;
@@ -414,5 +421,16 @@ describe('ERC-8004 데이터셋 (2026-12-15)', () => {
     assert.deepEqual(q.getAll('fetched_at'), ['gte.2026-12-14T00:00:00.000Z', 'lt.2026-12-15T00:00:00.000Z']);
     assert.ok((q.get('select') ?? '').includes('x402:body->x402Support'));
     assert.ok(!/(^|,)body(,|$)/.test(q.get('select') ?? ''));
+  });
+
+  test('하루에 행이 없으면(id 범위 없음) 표를 읽지 않음', async () => {
+    let reads = 0;
+    const fetchImpl = (async (u: string) => {
+      if (u.includes('/rpc/')) return new Response(JSON.stringify([{ lo: null, hi: null }]), { status: 200 });
+      reads++;
+      return new Response('[]', { status: 200 });
+    }) as unknown as typeof fetch;
+    assert.deepEqual(await fetchErc8004EventsDay(cfg, '2026-12-14', { fetchImpl }), []);
+    assert.equal(reads, 0);
   });
 });

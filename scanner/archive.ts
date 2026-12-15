@@ -192,9 +192,12 @@ async function main(): Promise<void> {
   }
 
   // 2-3) ERC-8004 등록부 이벤트 — 날짜별 CSV.gz, 큰 날은 ERC8004_PART_ROWS 행마다 나눔 (2026-12-15)
+  //  ERC-8004 단계가 실패해도 다른 데이터셋(관찰 등)의 보관·커밋은 막지 않는다 → 경고만 남기고 다음 실행에서 다시.
+  let ercFailed = 0;
   let evtRows = 0;
   let evtDeferred = 0;
   const evtTodo = evtPlan.todo.slice(0, maxDays);
+  try {
   for (const [i, day] of evtTodo.entries()) {
     const count = await countRows(cfg, 'erc8004_events', erc8004EventDayFilters(day));
     if (evtRows > 0 && evtRows + count > evtBudget) {
@@ -209,7 +212,7 @@ async function main(): Promise<void> {
         console.log(`erc8004_events ${day}: ${n}/${count}`);
       }
     });
-    if (rows.length !== count) fail(`erc8004_events ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
+    if (rows.length !== count) throw new Error(`erc8004_events ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
     const paths = erc8004EventPaths(day, rows.length);
     const parts = paths.map((path, k) => {
       const chunk = paths.length === 1 ? rows : rows.slice(k * ERC8004_PART_ROWS, (k + 1) * ERC8004_PART_ROWS);
@@ -222,17 +225,26 @@ async function main(): Promise<void> {
     if (!dryRun) writeDay(parts);
     written += parts.length;
   }
+  } catch (e) {
+    ercFailed++;
+    console.log(`::warning::erc8004_events 보관 중단(다른 데이터셋은 계속): ${e instanceof Error ? e.message : 'unknown'}`);
+  }
 
   // 2-4) ERC-8004 등록 파일 확인 결과 — 날짜별 CSV.gz (원문 없이, 2026-12-15)
+  try {
   for (const day of filPlan.todo.slice(0, maxDays)) {
     const rows = await fetchErc8004FilesDay(cfg, day);
     const count = await countRows(cfg, 'erc8004_files', erc8004FileDayFilters(day));
-    if (rows.length !== count) fail(`erc8004_files ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
+    if (rows.length !== count) throw new Error(`erc8004_files ${day}: 읽은 행 ${rows.length} ≠ DB 행 수 ${count} (쓰지 않음)`);
     const gz = gzipFile(toCsv(ERC8004_FILE_COLUMNS, rows));
     console.log(`erc8004_files ${day}: ${rows.length} rows, ${gz.bytes} B`);
     dayFiles++;
     if (!dryRun) write({ dataset: 'erc8004_files', day, path: pathFor('erc8004_files', day), rows: rows.length, bytes: gz.bytes, sha256: gz.sha256 }, gz.data);
     written++;
+  }
+  } catch (e) {
+    ercFailed++;
+    console.log(`::warning::erc8004_files 보관 중단(다른 데이터셋은 계속): ${e instanceof Error ? e.message : 'unknown'}`);
   }
 
   // 3) Registry 상태 스냅샷 — 매달 1회 (변경 이벤트만으로는 기준선을 복원할 수 없으므로)
@@ -264,6 +276,7 @@ async function main(): Promise<void> {
   const left = obsPlan.todo.length + chgPlan.todo.length + sbxPlan.todo.length + rdrPlan.todo.length + evtPlan.todo.length + filPlan.todo.length - dayFiles;
   console.log(`archive done: written ${written}${dryRun ? ' (dry-run, not written)' : ''}, remaining ${Math.max(0, left)}, audit_mismatch ${mismatch}`);
   setOutput('written', written);
+  setOutput('erc8004_failed', ercFailed);
   setOutput('audit_mismatch', mismatch);
 }
 
