@@ -371,12 +371,12 @@ export async function fetchRadarDay(cfg: SupabaseConfig, day: string, deps: Arch
 //   날짜 = 수집 시각(observed_at / fetched_at)의 UTC 날짜. 블록 시각은 저장하지 않는다.
 // 수집 첫 무렵(2026-11-05, 11-18, 11-19)에 체인 이력을 한꺼번에 받아 하루 100만 행이 넘는 날이 있다
 //   → 이벤트는 ERC8004_PART_ROWS 행마다 파일을 나눈다(YYYY-MM-DD.partNN.csv.gz). 그날 파일을 다 쓴 뒤 MANIFEST 에 한꺼번에 올린다.
-//   → 한 번 실행에 읽는 이벤트 행에 상한(ERC8004_EVENTS_RUN_ROWS, 기본 600,000)을 둔다. 그날 첫 날짜는 상한을 넘어도 끝까지 쓴다(날을 쪼개지 않음).
+//   → 한 번 실행에 읽는 이벤트 행에 상한(ERC8004_EVENTS_RUN_ROWS, 기본 3,000,000)을 둔다. 그날 첫 날짜는 상한을 넘어도 끝까지 쓴다(날을 쪼개지 않음).
 // 공개 마감일(ERC8004_PUBLIC_UNTIL): stdio·레이다와 같은 규칙.
 
 export const ERC8004_FROM = '2026-11-05';
 export const ERC8004_PART_ROWS = 250_000;
-export const ERC8004_EVENTS_RUN_ROWS = 600_000;
+export const ERC8004_EVENTS_RUN_ROWS = 3_000_000;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const URI_MAX = 2048;
 

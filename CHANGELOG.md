@@ -8,7 +8,7 @@ All notable changes to this project will be documented in this file.
 - Two daily datasets in [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data), from 2026-11-05, listed in `MANIFEST.csv`, signed daily and copied to Hugging Face:
   - `erc8004_events/daily/`: ERC-8004 identity registry events Lowdown collected each day on Base and Ethereum (registrations, URI updates, transfers other than the mint). `data:` URIs are kept as a hash only. Owner and sender addresses are not published. Days with more than 250,000 rows are split into `YYYY-MM-DD.partNN.csv.gz`; the first days of collection hold earlier chain history.
   - `erc8004_files/daily/`: each attempt to read a registration file — outcome, declared services (`name`, `endpoint`, `version`), `x402Support` value, and hashes of the file and its description. The file text is not published.
-- A run reads at most 600,000 event rows (`ERC8004_EVENTS_RUN_ROWS`); the first day of a run is always finished, so the earlier history is written over a few days. Publication switch: `ERC8004_PUBLIC_UNTIL`, as for the stdio sandbox and the radar.
+- A run reads at most 3,000,000 event rows (`ERC8004_EVENTS_RUN_ROWS`; 600,000 until 2026-12-17, when one day of 0.9 to 1.7 million rows filled each run and the backlog did not shrink); the first day of a run is always finished, so the earlier history is written over a few days. Publication switch: `ERC8004_PUBLIC_UNTIL`, as for the stdio sandbox and the radar.
 - `MANIFEST.csv` lists several files for one day in path order.
 
 ### Changed (2026-12-15, scanner 0.6.4: time budget for the daily check)
