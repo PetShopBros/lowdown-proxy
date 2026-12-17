@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (2026-12-17, dataset README)
+- The dataset README said every observation row has `source = scanner` and `target_type = mcp_server`. Since late October the daily files also hold rows from three other lists: `scanner_requested` (from 2026-10-26), `scanner_declared` (from 2026-11-06, `target_type = mcp_endpoint`) and `scanner_rotating` (from 2026-11-09). The README now describes each list and how to separate them; the fixed sample of 10,000 is `source = scanner`. The data itself is unchanged.
+- The README in PetShopBros/lowdown-data now matches this one: it was missing the stdio sandbox, radar and ERC-8004 datasets and the `payment` metadata key.
+
 ### Added (2026-12-15, ERC-8004 records are public)
 - Two daily datasets in [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data), from 2026-11-05, listed in `MANIFEST.csv`, signed daily and copied to Hugging Face:
   - `erc8004_events/daily/`: ERC-8004 identity registry events Lowdown collected each day on Base and Ethereum (registrations, URI updates, transfers other than the mint). `data:` URIs are kept as a hash only. Owner and sender addresses are not published. Days with more than 250,000 rows are split into `YYYY-MM-DD.partNN.csv.gz`; the first days of collection hold earlier chain history.

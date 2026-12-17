@@ -8,7 +8,7 @@ tags:
 - observability
 - mcp-registry
 size_categories:
-- 10K<n<100K
+- 1M<n<10M
 configs:
 - config_name: observations
   data_files: "scanner_observations/daily/*/*/*.csv.gz"
@@ -30,7 +30,7 @@ Lowdown is a time-series record of the gap between what the official MCP Registr
 
 Monthly report: [2026-11](https://petshopbros.github.io/lowdown-pages/reports/2026-11.html) — what the Registry declared and what was observed during the month, with method and coverage.
 
-This repository holds the public output of the Lowdown Scanner: a daily summary report and the raw observation records.
+This repository holds the public output of Lowdown: a daily summary report and the raw records — Scanner observations, Registry changes, stdio sandbox runs, radar records and ERC-8004 records.
 
 ## Contents
 
@@ -63,7 +63,12 @@ This repository holds the public output of the Lowdown Scanner: a daily summary 
 
 ## What the Scanner observes
 
-- **Population:** a fixed sample of 10,000 entries (cohort `2026-10-29-v3`), observed from 2026-10-29. It contains all 5,000 entries of `2026-10-19-v2` (observed since 2026-10-19), which in turn contains all 2,000 entries of the first cohort `2026-10-07-v1` (observed since 2026-10-06). The 3,000 entries added on 2026-10-19 and the 5,000 entries added on 2026-10-29 were selected the same way as the first cohort (a fixed hash order over Registry names, among entries with a probeable remote), with at most 3 entries per remote host; entries of earlier cohorts count toward each host's limit, and no entry was removed. Each cohort is unchanged after selection. These are Registry entries, not operators, and they do not represent the whole Registry. Only entries with a `streamable-http` remote are in scope; stdio-only servers are not observed.
+- **Fixed sample (`source = scanner`):** 10,000 entries (cohort `2026-10-29-v3`), observed from 2026-10-29. It contains all 5,000 entries of `2026-10-19-v2` (observed since 2026-10-19), which in turn contains all 2,000 entries of the first cohort `2026-10-07-v1` (observed since 2026-10-06). The 3,000 entries added on 2026-10-19 and the 5,000 entries added on 2026-10-29 were selected the same way as the first cohort (a fixed hash order over Registry names, among entries with a probeable remote), with at most 3 entries per remote host; entries of earlier cohorts count toward each host's limit, and no entry was removed. Each cohort is unchanged after selection. These are Registry entries, not operators, and they do not represent the whole Registry. Only entries with a `streamable-http` remote are in scope; stdio-only servers are not observed here (see the stdio sandbox below). The fixed sample is the basis for comparisons over time.
+- **Other targets, kept apart from the fixed sample:** the same daily files also hold rows from three other lists, each with its own `source`, so they can be separated or left out:
+  - `scanner_requested` (from 2026-10-26): Registry servers that someone looked up on Lowdown and that were not otherwise observed, added to the daily run within daily and total limits. From 2026-11-22 new entries come only from lookups made by AI users.
+  - `scanner_rotating` (from 2026-11-09): the remaining Registry entries with a probeable remote, split into groups; one group is observed each day, so each entry is observed every few days. `metadata.rotation` gives the number of groups (`days`) and the entry's `group`.
+  - `scanner_declared` (from 2026-11-06): MCP endpoints declared outside the Registry, such as services listed in ERC-8004 registration files; up to 500 a day and 20 per host. These rows have `target_type = mcp_endpoint` and `target_id = endpoint:` + the normalized address. Addresses already probed in the same run are skipped.
+  - On 2026-12-16, for example: 9,977 `scanner`, 18,990 `scanner_rotating`, 500 `scanner_declared` and 180 `scanner_requested` rows.
 - **Requests per host:** from scanner `0.3.0` (2026-10-19), at most one request is sent to the same host at a time, with up to 8 hosts in parallel. Earlier runs sent up to 8 requests at a time regardless of host.
 - **Requests:** `initialize` and `tools/list` only. The Scanner never calls a tool and does not authenticate.
 - **Frequency and location:** once per day, from a single network location (GitHub Actions).
@@ -83,15 +88,15 @@ These are single probes. They describe reachability at one moment, not availabil
 | `id` | Row id (ascending) |
 | `scan_run_id` | One id per Scanner run |
 | `node_id` | Id of the observing Scanner node |
-| `target_id` | `mcp:` + Registry server name |
-| `target_type` | Always `mcp_server` |
+| `target_id` | `mcp:` + Registry server name; `endpoint:` + normalized address for `scanner_declared` rows |
+| `target_type` | `mcp_server`; `mcp_endpoint` for `scanner_declared` rows |
 | `observed_at` | Time of the first attempt (UTC) |
 | `transport` | Remote transport type (`streamable-http`) |
 | `http_status` | HTTP status of the last response received; empty if no HTTP response |
 | `reached_level` | `0` initialize did not complete, `1` initialize completed and tools/list did not, `2` both completed |
 | `latency_ms` | Latency of the initialize request |
 | `error_type` | Set only when no HTTP response was received (`timeout`, `dns`, `tls`, `conn_refused`, `conn_reset`, `network_error`), the URL was not called (`blocked_url`), or a 2xx response was not valid JSON-RPC (`invalid_response`) |
-| `source` | Always `scanner` |
+| `source` | The list the target came from: `scanner` (fixed sample), `scanner_rotating`, `scanner_requested` or `scanner_declared` (see above) |
 | `metadata` | JSON with additional facts, listed below |
 
 Common `metadata` keys: `remote_url`, `remote_index`, `registry_version`, `scanner_version`, `cohort_version`, `cohort_versions` (cohorts the entry belongs to), `scanner_commit`, `registry_fetched_at`, `registry_fallback`, `init_status`, `list_status`, `list_latency_ms`, `list_error_type`, `protocol_version`, `server_version`, `session_id_issued`, `tool_count`, `tools_has_more`, `schema_hash` (tool names and input/output schemas), `desc_hash` (tool names, titles and descriptions), `rpc_error_code`, `www_authenticate`, `www_authenticate_resource_metadata`, `payment`, and `retry` (`retried_at`, `reached_level`, `http_status`, `error_type`, `latency_ms`, `per_host_concurrency`). Tool descriptions themselves are not stored, only their hash.
