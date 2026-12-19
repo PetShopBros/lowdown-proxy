@@ -11,8 +11,8 @@
 import { createHash } from 'node:crypto';
 import { supabaseHeaders, type SupabaseConfig } from './lib.ts';
 
-export type PrivateDataset = 'tool_defs' | 'tool_set_versions' | 'tool_flags' | 'lookups' | 'interactions' | 'reviews' | 'sandbox_runs' | 'notable';
-export const PRIVATE_DATASETS: readonly PrivateDataset[] = ['tool_defs', 'tool_set_versions', 'tool_flags', 'lookups', 'interactions', 'reviews', 'sandbox_runs', 'notable'];
+export type PrivateDataset = 'tool_defs' | 'tool_set_versions' | 'tool_flags' | 'lookups' | 'interactions' | 'reviews' | 'sandbox_runs' | 'notable' | 'notable_ring';
+export const PRIVATE_DATASETS: readonly PrivateDataset[] = ['tool_defs', 'tool_set_versions', 'tool_flags', 'lookups', 'interactions', 'reviews', 'sandbox_runs', 'notable', 'notable_ring'];
 export const PRIVATE_FROM = '2026-10-21'; // 0.5.0 첫 저장일 (도구 정의 3종)
 const PROJECT_FROM = '2026-09-26'; // 0.1.0 — 조회·상호작용 기록 시작
 
@@ -107,6 +107,16 @@ export const SPECS: Record<PrivateDataset, DatasetSpec> = {
     // 레이다 첫 실행(2026-10-26). 그 앞 날짜의 기록(day 10/15~)도 created_at 은 10/26 이후라 빠지지 않는다.
     from: '2026-10-26',
     // 규칙 실행은 예약 지연으로 UTC 자정을 넘길 수 있다
+    settleDays: 1,
+  },
+  // 2026-12-20 순환 레이다(S1~S3). 공개하지 않는 표라 이 보관이 유일한 사본이다.
+  notable_ring: {
+    table: 'scanner_notable_ring',
+    timeColumn: 'created_at',
+    key: 'id',
+    columns: null,
+    pageSize: 1000,
+    from: '2026-12-19',
     settleDays: 1,
   },
 };

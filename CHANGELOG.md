@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-20, tool-definition rules for rotating servers, not published)
+- Rules `S1_ring_first_change_after_stable`, `S2_ring_changed_same_server_version` and `S3_ring_tool_removed` read the observations of servers outside the fixed cohort (`scanner_rotating` and `scanner_requested`). A change counts after at least 3 unchanged comparisons over at least 9 days and, as for `R1`–`R3`, only when the next observation still shows it. They have their own names because the stability condition differs from `R1` and `R2`, so the counts are not comparable.
+- Records go to a separate private table (`scanner_notable_ring`) and are not in the lookup API, the server pages or the `radar/` dataset. `R1`–`R3` are unchanged.
+
 ### Fixed (2026-12-17, dataset README)
 - The dataset README said every observation row has `source = scanner` and `target_type = mcp_server`. Since late October the daily files also hold rows from three other lists: `scanner_requested` (from 2026-10-26), `scanner_declared` (from 2026-11-06, `target_type = mcp_endpoint`) and `scanner_rotating` (from 2026-11-09). The README now describes each list and how to separate them; the fixed sample of 10,000 is `source = scanner`. The data itself is unchanged.
 - The README in PetShopBros/lowdown-data now matches this one: it was missing the stdio sandbox, radar and ERC-8004 datasets and the `payment` metadata key.

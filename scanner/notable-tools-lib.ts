@@ -33,7 +33,7 @@ import { readErrorBody } from './rest-retry.ts';
 export const STABLE_MIN = 7;
 
 const HASH = /^[0-9a-f]{64}$/;
-const TARGET = /^mcp:([A-Za-z0-9._~-]{1,200})\/([A-Za-z0-9._~-]{1,200})$/;
+export const TARGET = /^mcp:([A-Za-z0-9._~-]{1,200})\/([A-Za-z0-9._~-]{1,200})$/;
 const SAFE_VERSION = /^[0-9A-Za-z.+_!~-]{1,64}$/;
 
 export interface ObsIn {
@@ -48,7 +48,7 @@ export interface ObsIn {
   tool_count: string | number | null;
 }
 
-interface Point {
+export interface Point {
   day: string;
   at: string;
   sh: string;
@@ -73,7 +73,7 @@ const intOrNull = (v: unknown): number | null => {
   return Number.isInteger(n) && n >= 0 ? n : null;
 };
 
-function toPoint(o: ObsIn): Point | null {
+export function toPoint(o: ObsIn): Point | null {
   if (typeof o.schema_hash !== 'string' || !HASH.test(o.schema_hash)) return null;
   if (typeof o.desc_hash !== 'string' || !HASH.test(o.desc_hash)) return null;
   const at = String(o.observed_at);
@@ -88,7 +88,7 @@ function toPoint(o: ObsIn): Point | null {
   };
 }
 
-const sameDef = (a: Point, b: Point) => a.sh === b.sh && a.dh === b.dh && (a.nh === null || b.nh === null || a.nh === b.nh);
+export const sameDef = (a: Point, b: Point) => a.sh === b.sh && a.dh === b.dh && (a.nh === null || b.nh === null || a.nh === b.nh);
 
 /** 원격 하나의 하루 1점 목록 → 확인된 변경 */
 export function remoteChanges(points: readonly Point[]): Change[] {
@@ -191,10 +191,11 @@ const OBS_SELECT =
   'names_hash:metadata->>names_hash,server_version:metadata->>server_version,tool_count:metadata->>tool_count';
 
 /**
+ * sources: 기본은 고정 표본. 순환 레이다(notable-ring-lib.ts)는 scanner_rotating·scanner_requested 를 넘긴다(2026-12-20).
  * 2026-11-02: (observed_at, id) keyset 으로 읽고 id 오름차순으로 돌려준다. id 순서 페이지는 기본키를 처음부터 훑으며
  *   observed_at 을 걸러 관측 행이 쌓일수록 느려진다(report 11/02, backup 10/30 statement timeout 과 같은 원인). 결과 순서는 예전과 같다.
  */
-export async function fetchObservations(cfg: SupabaseConfig, sinceIso: string, deps: DiffIoDeps = {}): Promise<ObsIn[]> {
+export async function fetchObservations(cfg: SupabaseConfig, sinceIso: string, deps: DiffIoDeps = {}, sources: readonly string[] = ['scanner']): Promise<ObsIn[]> {
   const f = deps.fetchImpl ?? fetch;
   const pageSize = deps.pageSize ?? 1000;
   const base = `${cfg.url.replace(/\/+$/, '')}/rest/v1/scanner_observations`;
@@ -203,7 +204,7 @@ export async function fetchObservations(cfg: SupabaseConfig, sinceIso: string, d
   for (;;) {
     const qs = new URLSearchParams({ select: OBS_SELECT, order: 'observed_at.asc,id.asc', limit: String(pageSize) });
     qs.append('observed_at', `gte.${after ? after.at : sinceIso}`);
-    qs.append('source', 'eq.scanner');
+    qs.append('source', sources.length === 1 ? `eq.${sources[0]}` : `in.(${sources.join(',')})`);
     qs.append('reached_level', 'eq.2');
     if (after) qs.append('or', `(observed_at.gt."${after.at}",and(observed_at.eq."${after.at}",id.gt.${after.id}))`);
     const res = await f(`${base}?${qs.toString()}`, { headers: supabaseHeaders(cfg.key, { Accept: 'application/json' }), signal: AbortSignal.timeout(60_000) });
