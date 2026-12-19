@@ -71,6 +71,7 @@ import {
 import { DECLARED_SOURCE, DECLARED_VERSION, DEFAULT_DECLARED_DAILY_CAP, DEFAULT_DECLARED_HOST_CAP, fetchDeclaredTargets, normEndpoint, pickDeclared } from './declared-lib.ts';
 import { DEFAULT_ROTATION_DAYS, MAX_ROTATION_DAYS, pickRotating, ROTATING_SOURCE, rotationMeta } from './rotating-lib.ts';
 import { DEFAULT_REQUESTED_DAILY_CAP, DEFAULT_REQUESTED_TOTAL_CAP, DEFAULT_REQUESTED_USER_DAILY_CAP, DEFAULT_REQUESTED_USER_TOTAL_CAP, fetchRecentLookups, fetchRequestedIds, LOOKUP_WINDOW_DAYS, pickRequested, reactivateRequested, REQUESTED_SOURCE, REQUESTED_VERSION, saveRequested } from './requested-lib.ts';
+import { descriptionRows, fetchKnownDescHashes, insertDescriptions } from './registry-desc.ts';
 import { diffRegistry, fetchRegistryState, insertRegistryChanges, upsertRegistryState } from './registry-diff.ts';
 import { aggregateObserved, computeFirstSeen, fetchFirstSeen, insertToolSets, isPublishable, toolSetRows, upsertFirstSeen } from './first-seen.ts';
 import { insertToolDefs, insertToolFlags, insertToolSetVersions, oversizeFlags, ToolDefCollector, toolDefRows, toolSetVersionRows } from './tool-defs.ts';
@@ -582,6 +583,19 @@ async function main(): Promise<void> {
       }
     }
     console.log('registry diff', JSON.stringify(diffStats));
+
+    // 5-1) (2026-12-20) 소개문 원문 — 비공개 저장. 비교 기록과 독립, 실패해도 계속(다음 실행이 빠진 것을 채운다). 로그에는 개수만.
+    if (registry && cohortReadCfg) {
+      const tDesc = Date.now();
+      try {
+        const known = await fetchKnownDescHashes(cohortReadCfg);
+        const r = descriptionRows(registry.descriptions, known, { now: registryFetchedAt ?? new Date().toISOString(), scanRunId: runId });
+        const sent = supabase ? await insertDescriptions(supabase, r.rows) : 'dry-run (not written)';
+        console.log('registry descriptions', JSON.stringify({ known: known.size, distinct_today: r.distinct, new: r.rows.length, skipped: r.skipped, sent, sec: Math.round((Date.now() - tDesc) / 1000) }));
+      } catch (e) {
+        console.error(`::warning::registry descriptions 실패(관찰·비교 기록은 저장 완료): ${e instanceof Error ? e.message : 'unknown'}`);
+      }
+    }
   }
 
   // 6) (0.4.0) 도구 이름 목록 + 최초 관측. 관찰과 독립, 실패해도 계속. 부분 실행(limit)은 하지 않는다(집계가 왜곡됨).

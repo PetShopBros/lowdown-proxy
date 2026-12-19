@@ -11,8 +11,8 @@
 import { createHash } from 'node:crypto';
 import { supabaseHeaders, type SupabaseConfig } from './lib.ts';
 
-export type PrivateDataset = 'tool_defs' | 'tool_set_versions' | 'tool_flags' | 'lookups' | 'interactions' | 'reviews' | 'sandbox_runs' | 'notable' | 'notable_ring';
-export const PRIVATE_DATASETS: readonly PrivateDataset[] = ['tool_defs', 'tool_set_versions', 'tool_flags', 'lookups', 'interactions', 'reviews', 'sandbox_runs', 'notable', 'notable_ring'];
+export type PrivateDataset = 'tool_defs' | 'tool_set_versions' | 'tool_flags' | 'lookups' | 'interactions' | 'reviews' | 'sandbox_runs' | 'notable' | 'notable_ring' | 'registry_descriptions';
+export const PRIVATE_DATASETS: readonly PrivateDataset[] = ['tool_defs', 'tool_set_versions', 'tool_flags', 'lookups', 'interactions', 'reviews', 'sandbox_runs', 'notable', 'notable_ring', 'registry_descriptions'];
 export const PRIVATE_FROM = '2026-10-21'; // 0.5.0 첫 저장일 (도구 정의 3종)
 const PROJECT_FROM = '2026-09-26'; // 0.1.0 — 조회·상호작용 기록 시작
 
@@ -118,6 +118,18 @@ export const SPECS: Record<PrivateDataset, DatasetSpec> = {
     pageSize: 1000,
     from: '2026-12-19',
     settleDays: 1,
+  },
+  // 2026-12-20 Registry 소개문 원문. 공개하지 않는 표라 이 보관이 유일한 사본이다.
+  registry_descriptions: {
+    table: 'registry_descriptions',
+    timeColumn: 'first_seen_at',
+    key: 'desc_hash',
+    columns: ['desc_hash', 'body', 'byte_size', 'first_seen_at', 'first_scan_run_id'],
+    pageSize: 1000,
+    from: '2026-12-20',
+    // first_seen_at 은 목록을 받은 시각이고 쓰기는 관찰이 끝난 뒤(1~2시간)라 하루 기다린다
+    settleDays: 1,
+    timeKeyset: true,
   },
 };
 

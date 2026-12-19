@@ -730,7 +730,7 @@ export interface RegistryGapInfo {
 
 /**
  * 시장판 1단계(Registry 비교 기록)용: 이름별 선언 요약. probe 여부와 무관하게 모든 항목.
- * 설명문 원문은 저장하지 않고 해시만(등록자 문자열을 옮기지 않음).
+ * 비교 기록에는 설명문 해시만 쓴다(등록자 문자열을 옮기지 않음). 원문은 비공개 표 registry_descriptions 에만(registry-desc.ts, 2026-12-20).
  */
 export interface RegistryDeclaration {
   version: string;
@@ -805,6 +805,8 @@ export async function fetchRegistryTargets(
   stats: RegistryStats;
   registryInfo: Map<string, RegistryGapInfo>;
   declarations: Map<string, RegistryDeclaration>;
+  /** 설명문 해시(descHash) → 원문. 비공개 저장(registry-desc.ts) 전용 — 선언 요약·로그·공개 출력에 섞지 않는다 */
+  descriptions: Map<string, string>;
 }> {
   const base = (deps.baseUrl ?? DEFAULT_REGISTRY_URL).replace(/\/+$/, '');
   const f = deps.fetchImpl ?? fetch;
@@ -827,6 +829,7 @@ export async function fetchRegistryTargets(
   const byName = new Map<string, RegistryTarget>();
   const registryInfo = new Map<string, RegistryGapInfo>();
   const declarations = new Map<string, RegistryDeclaration>();
+  const descriptions = new Map<string, string>();
   const seenKeys = new Set<string>();
   let cursor: string | undefined;
 
@@ -882,7 +885,11 @@ export async function fetchRegistryTargets(
       const metaIsLatest = typeof meta?.isLatest === 'boolean' ? meta.isLatest : undefined;
       const version = String(s.version ?? '');
       // 같은 이름이 여러 번 오면(버전 여러 개) isLatest 인 쪽을 우선, 없으면 처음 것
-      if (!declarations.has(s.name) || metaIsLatest === true) declarations.set(s.name, declarationOf(s, metaStatus));
+      if (!declarations.has(s.name) || metaIsLatest === true) {
+        const d = declarationOf(s, metaStatus);
+        declarations.set(s.name, d);
+        if (d.descHash && typeof s.description === 'string') descriptions.set(d.descHash, s.description);
+      }
 
       if (!(metaStatus === 'active' && metaIsLatest === true)) {
         registryInfo.set(s.name, { version, status: metaStatus, isLatest: metaIsLatest, hasAnyRemotes: false, hasProbeableRemote: false });
@@ -926,7 +933,7 @@ export async function fetchRegistryTargets(
     cursor = next;
   }
 
-  return { targets: [...byName.values()], stats, registryInfo, declarations };
+  return { targets: [...byName.values()], stats, registryInfo, declarations, descriptions };
 }
 
 // ─────────────────────────────────────────────

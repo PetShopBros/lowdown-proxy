@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-20, Registry descriptions kept privately)
+- The Scanner now keeps the text of each MCP Registry description, once per distinct text, in a private table. Until now only a hash was kept, so a change could be dated but not read. The text is not in the public datasets, the lookup API or the server pages; the daily `registry_changes` files still hold hashes only.
+
 ### Added (2026-12-20, tool-definition rules for rotating servers, not published)
 - Rules `S1_ring_first_change_after_stable`, `S2_ring_changed_same_server_version` and `S3_ring_tool_removed` read the observations of servers outside the fixed cohort (`scanner_rotating` and `scanner_requested`). A change counts after at least 3 unchanged comparisons over at least 9 days and, as for `R1`–`R3`, only when the next observation still shows it. They have their own names because the stability condition differs from `R1` and `R2`, so the counts are not comparable.
 - Records go to a separate private table (`scanner_notable_ring`) and are not in the lookup API, the server pages or the `radar/` dataset. `R1`–`R3` are unchanged.
