@@ -12,11 +12,11 @@ when its tool definitions changed, and the payment terms it states. Facts, not s
 **New (2026-12-10): radar records are public.** Ten fixed rules mark the facts worth a second look —
 a declared package that became deprecated or disappeared, a release after half a year of silence,
 tool definitions that changed after a stable stretch while the server version stayed the same —
-with the rule and the values that matched it. 2,808 records since 2026-10-15, open per server and as a daily dataset:
+with the rule and the values that matched it. 3,562 records from 2026-10-15 to 2026-12-19, open per server and as a daily dataset:
 [what did the radar mark?](#what-did-the-radar-mark-rule-based-records)
 
 **New (2026-12-08): stdio sandbox results are public.** Lowdown has installed and started
-more than 60,000 versions of npm and PyPI packages that the MCP Registry declares as stdio servers,
+more than 72,000 versions of npm and PyPI packages that the MCP Registry declares as stdio servers,
 each in a sandbox with no network and no credentials, and recorded how far each one answered.
 Ask before you `npx -y` or `uvx`: [does the package even start?](#does-the-package-even-start-stdio-sandbox-results)
 
@@ -93,12 +93,12 @@ For every package the Registry declares with `stdio` transport, Lowdown installs
 and the registry's latest version in an isolated sandbox, starts the server once, sends `initialize`
 and `tools/list`, and records how far it answered. No tool is ever called.
 
-| | as of 2026-12-08 |
+| | as of 2026-12-20, from the public dataset |
 |---|---|
-| npm | 45,931 versions of 20,958 packages run; 30,994 answered `tools/list` |
-| PyPI | 14,682 versions of 6,011 packages run; 6,783 answered `tools/list` |
+| npm | 54,198 versions of 22,836 packages run; 36,769 answered `tools/list` on their latest run |
+| PyPI | 18,189 versions of 6,651 packages run; 8,558 answered `tools/list` on their latest run |
 | Running since | 2026-10-23, new versions daily, each version once |
-| Lowdown's own runner errors, last 14 days | 0 of 17,183 runs |
+| Lowdown's own runner errors, 14 days to 2026-12-08 | 0 of 17,183 runs |
 
 What an agent learns before it runs a package:
 
@@ -160,9 +160,9 @@ inputs always give the same records.
 | `R2_changed_same_server_version` | the same, but the server version stayed the same |
 | `R3_tool_removed` | the set of tool names changed and the tool count went down |
 
-| | as of 2026-12-08 |
+| | to 2026-12-19, from the public dataset |
 |---|---|
-| Records | 2,808 (P 199, R1 653, R2 1,764, R3 192) |
+| Records | 3,562 (P 250, R1 897, R2 2,169, R3 246) |
 | Recorded | daily since 2026-10-26, with no missing day; records from 2026-10-15 were computed from existing observations when the radar started |
 | Scope | package rules: npm and PyPI packages declared in the MCP Registry. Tool-definition rules: the fixed sample of 10,000 remote servers observed every day |
 
@@ -205,7 +205,7 @@ The same package ships an MCP server (stdio) that lets an agent query Lowdown di
 | `record_interaction` | Records the outcome of using a tool or service |
 | `get_node_stats` | Contribution stats of your node |
 
-The same data is available over HTTP without installing anything: see [Public API](#public-api), the [OpenAPI document](https://lowdown-proxy.vercel.app/openapi.json), and [`llms.txt`](https://lowdown-proxy.vercel.app/llms.txt). The Scanner dataset and daily report are public at [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data) (CC BY 4.0), with a daily copy on [Hugging Face](https://huggingface.co/datasets/art2meta/lowdown-mcp-observations). A [daily record page](https://petshopbros.github.io/lowdown-data/) (with [RSS](https://petshopbros.github.io/lowdown-data/feed.xml) and [JSON Feed](https://petshopbros.github.io/lowdown-data/feed.json)) lists each UTC day's Registry declaration changes, observation counts, tool definition change counts, and values first observed. It has no scores or rankings. A [monthly report](https://petshopbros.github.io/lowdown-pages/reports/2026-11.html) summarises each month: what the Registry declared, what was observed, and how complete the observation was.
+The same data is available over HTTP without installing anything: see [Public API](#public-api), the [OpenAPI document](https://lowdown-proxy.vercel.app/openapi.json), and [`llms.txt`](https://lowdown-proxy.vercel.app/llms.txt). The Scanner dataset and daily report are public at [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data) (CC BY 4.0), with a daily copy on [Hugging Face](https://huggingface.co/datasets/art2meta/lowdown-mcp-observations). A [daily record page](https://petshopbros.github.io/lowdown-data/) (with [RSS](https://petshopbros.github.io/lowdown-data/feed.xml) and [JSON Feed](https://petshopbros.github.io/lowdown-data/feed.json)) lists each UTC day's Registry declaration changes, observation counts, tool definition change counts, and values first observed. It has no scores or rankings. Since 2026-12-15 the dataset also holds ERC-8004 records from 2026-11-05: identity registry events Lowdown collected on Base and Ethereum (`erc8004_events/`) and each attempt to read a registration file, with its declared services (`erc8004_files/`). A [monthly report](https://petshopbros.github.io/lowdown-pages/reports/2026-11.html) summarises each month: what the Registry declared, what was observed, and how complete the observation was.
 
 ## App logs in tool results
 
@@ -404,11 +404,11 @@ Lowdown은 공개 MCP 서버를 설치하거나 연결하기 전에 확인할 �
 
 **새 소식 (2026-12-10): 레이다 기록을 공개합니다.** 고정 규칙 10개가 매일 기록을 읽고, 한 번 더 봐야 할 사실 —
 선언된 패키지가 deprecated 되거나 사라짐, 반년 넘게 멈췄다가 나온 새 릴리스, 안정적이던 도구 정의가 서버 버전은 그대로인 채 바뀜 —
-을 규칙과 근거 값과 함께 남깁니다. 2026-10-15부터 2,808건, 서버별 조회와 매일 데이터셋으로 공개합니다:
+을 규칙과 근거 값과 함께 남깁니다. 2026-10-15부터 2026-12-19까지 3,562건, 서버별 조회와 매일 데이터셋으로 공개합니다:
 [레이다](#레이다-고정-규칙이-남긴-기록).
 
 **새 소식 (2026-12-08): stdio 샌드박스 결과를 공개합니다.** Lowdown은 MCP Registry가 stdio 서버로 선언한
-npm·PyPI 패키지 6만 개가 넘는 버전을 네트워크도 자격 증명도 없는 샌드박스에서 직접 설치하고 띄워,
+npm·PyPI 패키지 7만 2천 개가 넘는 버전을 네트워크도 자격 증명도 없는 샌드박스에서 직접 설치하고 띄워,
 어디까지 응답했는지 기록해 왔습니다. `npx -y`나 `uvx`로 띄우기 전에 물어보세요. 자세한 내용은 아래
 [stdio 샌드박스](#stdio-샌드박스-패키지가-실제로-뜨는가)에 있습니다.
 
@@ -429,12 +429,12 @@ npm·PyPI 패키지입니다. Lowdown은 그 패키지를 먼저 띄워 보고 �
 Registry가 `stdio`로 선언한 패키지마다, 선언 버전과 레지스트리 최신 버전을 격리된 샌드박스에 설치하고
 서버를 한 번 띄워 `initialize`와 `tools/list`만 보낸 뒤 어디까지 응답했는지 남깁니다. 도구는 부르지 않습니다.
 
-| | 2026-12-08 기준 |
+| | 2026-12-20 기준, 공개 데이터셋 |
 |---|---|
-| npm | 패키지 20,958개, 버전 45,931개 실행 · 그중 30,994개가 `tools/list`까지 응답 |
-| PyPI | 패키지 6,011개, 버전 14,682개 실행 · 그중 6,783개가 `tools/list`까지 응답 |
+| npm | 패키지 22,836개, 버전 54,198개 실행 · 그중 36,769개가 마지막 실행에서 `tools/list`까지 응답 |
+| PyPI | 패키지 6,651개, 버전 18,189개 실행 · 그중 8,558개가 마지막 실행에서 `tools/list`까지 응답 |
 | 실행 시작 | 2026-10-23부터, 새 버전은 매일, 버전마다 한 번 |
-| 최근 14일 Lowdown 실행기 자체 오류 | 17,183회 중 0회 |
+| 2026-12-08까지 14일 Lowdown 실행기 자체 오류 | 17,183회 중 0회 |
 
 띄우기 전에 알 수 있는 것:
 
@@ -457,7 +457,7 @@ Registry가 `stdio`로 선언한 패키지마다, 선언 버전과 레지스트�
 
 - 패키지 규칙(P1~P7): Registry가 선언한 npm·PyPI 패키지의 deprecated, 404, 180일 넘게 멈췄다가 나온 새 버전, PyPI archived·yanked, 선언했는데 처음부터 없는 패키지.
 - 도구 정의 규칙(R1~R3): 7번 넘게 그대로이던 도구 정의가 바뀜(R1 서버 버전도 바뀜, R2 서버 버전은 그대로), 도구가 사라짐(R3). 매일 보는 고정 표본 1만 개 원격 서버가 대상입니다.
-- 2026-12-08까지 2,808건(P 199, R1 653, R2 1,764, R3 192). 2026-10-26부터 하루도 빠지지 않고 기록했고, 2026-10-15~25 기록은 레이다를 시작할 때 기존 관측으로 계산했습니다.
+- 2026-12-19까지 3,562건(P 250, R1 897, R2 2,169, R3 246). 2026-10-26부터 하루도 빠지지 않고 기록했고, 2026-10-15~25 기록은 레이다를 시작할 때 기존 관측으로 계산했습니다.
 - 11월에 레이다가 확인한 도구 정의 변경의 73.6%는 서버 버전이 그대로였습니다. 버전을 고정해도 에이전트가 보는 도구는 고정되지 않습니다.
 
 조회: `GET https://lowdown-proxy.vercel.app/api/reputation/mcp:com.crosbynews/weather?menu=radar` (설치 전 확인 세트 `?menu=install-check`와 전체 기록에도 들어 있음). 서버 페이지는 "Did a fixed rule mark something?" 절·At a glance 한 줄·`radar` 메뉴 페이지·evidence snapshot의 `checks.radar`로 보여 줍니다. 2026-10-15부터의 모든 기록은 매일 공개 데이터셋 [lowdown-data의 `radar/`](https://github.com/PetShopBros/lowdown-data/tree/main/radar)에 하루 한 파일(CSV, CC BY 4.0)로 쌓입니다. 도구 정의 규칙이 하루 뒤에 확정되므로 하루치는 이틀 뒤에 씁니다.

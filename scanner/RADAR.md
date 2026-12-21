@@ -8,7 +8,7 @@ The radar marks notable facts in Lowdown's own daily records with fixed rules: a
 - Package rules cover the npm and PyPI packages declared in the official MCP Registry (daily package snapshots). Tool-definition rules cover the fixed cohort of 10,000 remote servers observed every day; servers checked on the 3-day rotation and servers observed only because someone looked them up are not covered.
 - **Public since 2026-12-10.** Per server: `GET /api/reputation/mcp:{namespace}/{name}?menu=radar` (also inside `install-check` and the full record), the server page, and the remote MCP server. Every record: the daily `radar/` dataset in [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data), one CSV per UTC day, written two days later once the tool-definition rules have confirmed the day.
 - Terms: records published from 2026-12-10 are released under CC BY 4.0 and stay published. Records made after a later date may be offered under different terms; that date will be announced in advance.
-- 2,808 records as of 2026-12-08.
+- 3,562 records from 2026-10-15 to 2026-12-19 (P 250, R1 897, R2 2,169, R3 246), counted from the public `radar` dataset.
 
 This page is the specification: what each rule means, what it reads, and how a record is written.
 
