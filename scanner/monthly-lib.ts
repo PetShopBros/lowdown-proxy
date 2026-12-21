@@ -11,6 +11,7 @@
 
 import { capHost, supabaseHeaders, type SupabaseConfig } from './lib.ts';
 import { fetchRetry } from './rest-retry.ts';
+import { FIRST_WINDOW_DAYS, LATER_FROM_DAYS, LATER_TO_DAYS, type StructureSummary } from './structure-lib.ts';
 
 export const MONTHLY_SOURCES = ['scanner', 'scanner_rotating', 'scanner_requested'] as const;
 /** 고정 코호트 추이(Q4): 조회된 코호트 멤버는 scanner_requested 로 기록되므로 함께 읽는다 */
@@ -560,6 +561,8 @@ export interface MonthlyData {
   coverage: CoverageSummary;
   trend: { cohort_version: string; cohort_size: number; from: string; weeks: TrendWeek[] };
   counts: CountsInput;
+  /** 3절 Registry 구조 (2026-12-20). 없으면 그 소절을 싣지 않는다. */
+  structure: StructureSummary | null;
   sections: Record<string, { basis: string; reproducible: boolean }>;
 }
 
@@ -584,6 +587,15 @@ export const SECTIONS: MonthlyData['sections'] = {
   },
   registry: {
     basis: 'registry_changes by kind with detected_on in the month; registry_state entries not removed at the time of the run.',
+    reproducible: true,
+  },
+  structure: {
+    basis:
+      'registry_state entries of any status, placed at the start and the end of the month by first_seen_at and removed_at. Account: the part of the Registry name before the slash; one operator can use several accounts, and a platform can publish for others. New account: no entry recorded before the month. Entries present when recording began on 2026-10-19 have no known registration day and are not counted as new.',
+    reproducible: true,
+  },
+  survival: {
+    basis: `Entries with a remote that were first recorded in the stated range and observed within ${FIRST_WINDOW_DAYS} days of that. Answered: reached level 2 (tools/list without credentials) on the first observed day. The same servers are read again ${LATER_FROM_DAYS} to ${LATER_TO_DAYS} days after they were first recorded. Answering does not show that a server is used or maintained.`,
     reproducible: true,
   },
   declared: {
@@ -616,6 +628,7 @@ export function buildMonthly(
   range: MonthRange,
   cohort: { version: string; size: number; from: string },
   now: Date,
+  structure: StructureSummary | null = null,
 ): MonthlyData {
   return {
     month: range.label,
@@ -632,6 +645,7 @@ export function buildMonthly(
     coverage: coverage(state, range, now, registry),
     trend: { cohort_version: cohort.version, cohort_size: cohort.size, from: cohort.from, weeks: weeklyCohortTrend(state) },
     counts,
+    structure,
     sections: SECTIONS,
   };
 }
@@ -691,6 +705,53 @@ export function radarKindsTable(c: CountsInput): string[] {
     ),
     '',
     '"Server version unchanged" is a floor: changes where the version could not be read are not counted as unchanged.',
+  ];
+}
+
+/** 3절 소절: 계정·서버 이름 없이 수와 비율만 (2026-12-20) */
+export function structureSection(d: MonthlyData): string[] {
+  const x = d.structure;
+  if (!x) return [];
+  const { start: a, end: b, growth: g, survival: v } = x;
+  return [
+    '### Structure of the Registry',
+    '',
+    TODO,
+    '',
+    table(
+      ['Entries and accounts', 'Start of month', d.partial ? 'At the time of the run' : 'End of month'],
+      [
+        ['Entries', n(a.entries), n(b.entries)],
+        ['Accounts', n(a.accounts), n(b.accounts)],
+        ['Share of entries held by the 10 largest accounts', pct(a.top10_entries, a.entries), pct(b.top10_entries, b.entries)],
+        ['Share of entries held by the largest 1% of accounts', pct(a.top1pct_entries, a.entries), pct(b.top1pct_entries, b.entries)],
+        ['Accounts with a single entry', pct(a.single_accounts, a.accounts), pct(b.single_accounts, b.accounts)],
+      ],
+    ),
+    '',
+    `New entries in the month: ${n(g.new_entries)}, published by ${n(g.accounts)} accounts. ${n(g.new_accounts)} of those accounts had no entry before the month. Accounts that already had one published ${n(g.from_existing)} (${pct(g.from_existing, g.new_entries)}) of the new entries.`,
+    '',
+    meta('structure', d),
+    '',
+    '### New remote servers one month later',
+    '',
+    `Servers first recorded from ${v.from} to ${v.to} and observed soon after: ${n(v.observed_first)}. Of these, ${n(v.answered_first)} (${pct(v.answered_first, v.observed_first)}) answered \`tools/list\` without credentials when first observed.`,
+    '',
+    table(
+      [`Those that answered, ${LATER_FROM_DAYS} to ${LATER_TO_DAYS} days later`, 'Servers', 'Share'],
+      [
+        ['Answered at least once', n(v.still_any), pct(v.still_any, v.answered_first)],
+        ['Answered on the last observed day', n(v.still_last), pct(v.still_last, v.answered_first)],
+        ['Observed, did not answer `tools/list`', n(v.not_answering), pct(v.not_answering, v.answered_first)],
+        ['No longer in the Registry', n(v.removed), pct(v.removed, v.answered_first)],
+        ['Not observed in that period', n(v.not_observed), pct(v.not_observed, v.answered_first)],
+      ],
+    ),
+    '',
+    '"Answered on the last observed day" is part of "Answered at least once".',
+    '',
+    meta('survival', d),
+    '',
   ];
 }
 
@@ -789,6 +850,9 @@ export function renderMonthly(d: MonthlyData): string {
     `Entries at the time of the run: ${n(c.registry_active)}, of which ${n(c.registry_with_remotes)} declare a remote.`,
     '',
     meta('registry', d),
+    '',
+    ...structureSection(d),
+    '### Declared and observed',
     '',
     table(
       ['Declared vs observed', 'Compared', 'Mismatch', 'Share'],

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-20, monthly report: structure of the Registry)
+- Section 3 of the monthly report gains two parts. "Structure of the Registry" gives entries and accounts at the start and the end of the month, the share held by the largest accounts, and how many new entries came from accounts that had none before. "New remote servers one month later" takes servers first recorded about a month earlier that answered `tools/list` when first observed, and counts how many still answer 28 to 34 days later. Account and server names are not listed. The other sections keep their numbers.
+
 ### Added (2026-12-20, Registry descriptions kept privately)
 - The Scanner now keeps the text of each MCP Registry description, once per distinct text, in a private table. Until now only a hash was kept, so a change could be dated but not read. The text is not in the public datasets, the lookup API or the server pages; the daily `registry_changes` files still hold hashes only.
 

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { DEFAULT_COHORT_VERSION, fetchCohort } from './lib.ts';
 import { renderMonthlyHtml } from './monthly-html-lib.ts';
 import { accumulate, buildMonthly, DEFAULT_TREND_FROM, fetchCounts, fetchRegistryDecls, newState, parseMonth, renderMonthly, streamObservations } from './monthly-lib.ts';
+import { buildStructure, fetchRegistryRows, newSurvival, trackSurvival } from './structure-lib.ts';
 
 function fail(message: string): never {
   console.error(`::error::${message}`);
@@ -33,14 +34,19 @@ async function main(): Promise<void> {
   const cohortIds = await fetchCohort(cfg, DEFAULT_COHORT_VERSION);
   const trendIds = new Set(cohortIds);
   const state = newState();
+  // 3절 구조: 새 서버의 등록일을 먼저 알아야 관찰을 흘려 읽으면서 함께 셀 수 있다(전체를 두 번 읽지 않음)
+  const registryRows = await fetchRegistryRows(cfg);
+  const surv = newSurvival(registryRows, range.startDay, range.endDay);
+  if (surv.from < trendFrom) fail(`--trend-from 은 ${surv.from} 이전이어야 합니다(새 서버 추적 구간): ${trendFrom}`);
   let pages = 0;
   const rows = await streamObservations(cfg, `${trendFrom}T00:00:00.000Z`, range.end, (page) => {
     accumulate(state, page, range, trendIds);
+    trackSurvival(surv, page);
     if (++pages % 50 === 0) console.log(`  ${pages} pages, ${state.targets.size} servers so far`);
   });
   const registry = await fetchRegistryDecls(cfg);
   const counts = await fetchCounts(cfg, range);
-  const data = buildMonthly(state, registry, counts, range, { version: DEFAULT_COHORT_VERSION, size: cohortIds.length, from: trendFrom }, new Date());
+  const data = buildMonthly(state, registry, counts, range, { version: DEFAULT_COHORT_VERSION, size: cohortIds.length, from: trendFrom }, new Date(), buildStructure(registryRows, surv, range.startDay, range.endDay));
 
   mkdirSync(outDir, { recursive: true });
   const md = renderMonthly(data);
