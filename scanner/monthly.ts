@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { DEFAULT_COHORT_VERSION, fetchCohort } from './lib.ts';
 import { renderMonthlyHtml } from './monthly-html-lib.ts';
 import { accumulate, buildMonthly, DEFAULT_TREND_FROM, fetchCounts, fetchRegistryDecls, newState, parseMonth, renderMonthly, streamObservations } from './monthly-lib.ts';
+import { classifyAll, fetchPurposeInput, summarizePurposes } from './purpose-lib.ts';
+import { PURPOSE_RULES } from './purpose-words.ts';
 import { buildStructure, fetchRegistryRows, newSurvival, trackSurvival } from './structure-lib.ts';
 
 function fail(message: string): never {
@@ -46,7 +48,17 @@ async function main(): Promise<void> {
   });
   const registry = await fetchRegistryDecls(cfg);
   const counts = await fetchCounts(cfg, range);
-  const data = buildMonthly(state, registry, counts, range, { version: DEFAULT_COHORT_VERSION, size: cohortIds.length, from: trendFrom }, new Date(), buildStructure(registryRows, surv, range.startDay, range.endDay));
+  // 3절 용도: 소개문(비공개)·이름·도구 이름을 단어 규칙으로 나눈다. 결과에는 수만 남는다
+  const input = await fetchPurposeInput(cfg);
+  const purposes = summarizePurposes(
+    PURPOSE_RULES, input.rows, input.texts, classifyAll(input.rows, input.texts, input.tools),
+    (name) => {
+      const day = state.targets.get(`mcp:${name}`)?.last;
+      return day && day.level >= 0 ? { level: day.level, http: day.http } : null;
+    },
+    range.startDay, range.endDay,
+  );
+  const data = buildMonthly(state, registry, counts, range, { version: DEFAULT_COHORT_VERSION, size: cohortIds.length, from: trendFrom }, new Date(), buildStructure(registryRows, surv, range.startDay, range.endDay), purposes);
 
   mkdirSync(outDir, { recursive: true });
   const md = renderMonthly(data);
@@ -54,7 +66,7 @@ async function main(): Promise<void> {
   writeFileSync(join(outDir, `MONTHLY-${range.label}.html`), renderMonthlyHtml(md, range.label));
   writeFileSync(join(outDir, `monthly-${range.label}.json`), `${JSON.stringify(data, null, 2)}\n`);
   console.log(
-    `MONTHLY-${range.label}.md written: partial=${data.partial} rows_read=${rows} month_rows=${data.observation_rows} servers=${data.status.servers} registry=${registry.size} ${Math.round((Date.now() - t0) / 1000)}s`,
+    `MONTHLY-${range.label}.md written: partial=${data.partial} rows_read=${rows} month_rows=${data.observation_rows} servers=${data.status.servers} registry=${registry.size} classified=${purposes.classified}/${purposes.entries} without_text=${purposes.without_text} ${Math.round((Date.now() - t0) / 1000)}s`,
   );
 }
 

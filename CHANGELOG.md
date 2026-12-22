@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-22, monthly report: what MCP servers are for)
+- Section 3 of the monthly report gains "What MCP servers are for": active Registry entries placed in 32 fields by fixed word rules over the entry name, the Registry description and the names of the tools it lists. For each field: entries, accounts, new entries, and how many of the checked servers answered `tools/list` without credentials or asked for them. Entries that do not say enough are counted as not classified. No server or account names.
+- The rules (`purpose-v4`, `scanner/purpose-words.ts`) are used for these totals only. Server pages, the lookup API and the datasets do not carry a field.
+
 ### Added (2026-12-20, monthly report: structure of the Registry)
 - Section 3 of the monthly report gains two parts. "Structure of the Registry" gives entries and accounts at the start and the end of the month, the share held by the largest accounts, and how many new entries came from accounts that had none before. "New remote servers one month later" takes servers first recorded about a month earlier that answered `tools/list` when first observed, and counts how many still answer 28 to 34 days later. Account and server names are not listed. The other sections keep their numbers.
 

@@ -10,6 +10,7 @@
 //   한 실행에서 서버마다 하나의 source 로만 관찰된다(scan.ts). scanner_declared(Registry 밖 엔드포인트)는 넣지 않는다.
 
 import { capHost, supabaseHeaders, type SupabaseConfig } from './lib.ts';
+import { MIN_CHECKED_FOR_SHARE, PURPOSES, type Purpose, type PurposeCount, type PurposeSummary } from './purpose-lib.ts';
 import { fetchRetry } from './rest-retry.ts';
 import { FIRST_WINDOW_DAYS, LATER_FROM_DAYS, LATER_TO_DAYS, type StructureSummary } from './structure-lib.ts';
 
@@ -563,6 +564,8 @@ export interface MonthlyData {
   counts: CountsInput;
   /** 3절 Registry 구조 (2026-12-20). 없으면 그 소절을 싣지 않는다. */
   structure: StructureSummary | null;
+  /** 3절 서버 용도 (2026-12-22). 없으면 그 소절을 싣지 않는다. */
+  purposes: PurposeSummary | null;
   sections: Record<string, { basis: string; reproducible: boolean }>;
 }
 
@@ -593,6 +596,11 @@ export const SECTIONS: MonthlyData['sections'] = {
     basis:
       'registry_state entries of any status, placed at the start and the end of the month by first_seen_at and removed_at. Account: the part of the Registry name before the slash; one operator can use several accounts, and a platform can publish for others. New account: no entry recorded before the month. Entries present when recording began on 2026-10-19 have no known registration day and are not counted as new.',
     reproducible: true,
+  },
+  purposes: {
+    basis:
+      'Active registry_state entries at the time of the run, sorted by fixed word rules (version in scanner/purpose-words.ts) over the entry name, the Registry description and, where the server answered, its tool names. An entry can be in several fields. Checked: entries with a remote that were called in the month; answered: reached level 2 (tools/list without credentials) on the last observed day; asked for credentials: HTTP 401 or 403 that day. Shares are left out for fields with fewer than 100 checked entries. In a review of 90 randomly drawn classified entries, 82 had a fitting field; 9 of those 82 were judgement calls. Lowdown reads what a server says about itself and does not call its tools. The description texts are not in the public dataset.',
+    reproducible: false,
   },
   survival: {
     basis: `Entries with a remote that were first recorded in the stated range and observed within ${FIRST_WINDOW_DAYS} days of that. Answered: reached level 2 (tools/list without credentials) on the first observed day. The same servers are read again ${LATER_FROM_DAYS} to ${LATER_TO_DAYS} days after they were first recorded. Answering does not show that a server is used or maintained.`,
@@ -629,6 +637,7 @@ export function buildMonthly(
   cohort: { version: string; size: number; from: string },
   now: Date,
   structure: StructureSummary | null = null,
+  purposes: PurposeSummary | null = null,
 ): MonthlyData {
   return {
     month: range.label,
@@ -646,6 +655,7 @@ export function buildMonthly(
     trend: { cohort_version: cohort.version, cohort_size: cohort.size, from: cohort.from, weeks: weeklyCohortTrend(state) },
     counts,
     structure,
+    purposes,
     sections: SECTIONS,
   };
 }
@@ -755,6 +765,65 @@ export function structureSection(d: MonthlyData): string[] {
   ];
 }
 
+const PURPOSE_LABEL: Record<Purpose, string> = {
+  agent_network: 'Agent marketplaces and networks',
+  ai_agents: 'AI models, agent memory and skills',
+  commerce: 'Shopping and online stores',
+  communication: 'Email, messaging and phone',
+  company_data: 'Company records',
+  databases: 'Databases',
+  developer_tools: 'Software development and hosting',
+  documents: 'Documents and signatures',
+  education: 'Education',
+  energy_environment: 'Energy, environment and farming',
+  engineering_manufacturing: 'Engineering, manufacturing and devices',
+  finance: 'Finance, accounting and crypto',
+  food: 'Food and restaurants',
+  games_leisure: 'Games, sports and leisure',
+  health: 'Health and medicine',
+  insurance: 'Insurance',
+  jobs: 'Jobs and pay',
+  legal_government: 'Law and government',
+  local_services: 'Local services and bookings',
+  maps_weather: 'Maps and weather',
+  marketing: 'Marketing and sales leads',
+  media: 'Images, video and audio',
+  news: 'News',
+  productivity: 'Tasks, calendars and CRM',
+  real_estate: 'Real estate',
+  science_research: 'Science and research',
+  security: 'Security',
+  statistics_open_data: 'Statistics and open data',
+  transport_logistics: 'Transport and logistics',
+  travel_hospitality: 'Travel and lodging',
+  web_search: 'Web search and page reading',
+  website_building: 'Website building and publishing',
+};
+
+/** 3절 소절: 서버가 밝힌 용도별 수 (2026-12-22). 계정·서버 이름 없음 */
+export function purposeSection(d: MonthlyData): string[] {
+  const x = d.purposes;
+  if (!x) return [];
+  const share = (a: number, c: PurposeCount) => (c.checked >= MIN_CHECKED_FOR_SHARE ? pct(a, c.checked) : '–');
+  const row = (label: string, c: PurposeCount) => [label, n(c.servers), n(c.accounts), n(c.new_entries), n(c.checked), share(c.answered, c), share(c.auth, c)];
+  const sorted = [...PURPOSES].sort((a, b) => x.by_purpose[b].servers - x.by_purpose[a].servers || (a < b ? -1 : 1));
+  return [
+    '### What MCP servers are for',
+    '',
+    TODO,
+    '',
+    `Of ${n(x.entries)} active entries, ${n(x.classified)} (${pct(x.classified, x.entries)}) say enough about themselves to be placed in at least one field; ${n(x.multiple)} are in two or more, so the rows add up to more than the total.`,
+    '',
+    table(
+      ['Field', 'Entries', 'Accounts', 'New in the month', 'Checked', 'Answered without credentials', 'Asked for credentials'],
+      [...sorted.map((p) => row(PURPOSE_LABEL[p], x.by_purpose[p])), row('Not classified', x.none), row('All active entries', x.all)],
+    ),
+    '',
+    meta('purposes', d),
+    '',
+  ];
+}
+
 export function renderMonthly(d: MonthlyData): string {
   const s = d.status;
   const tc = BASES.reduce((a, b) => ({ eligible: a.eligible + d.tool_changes[b].eligible, changed: a.changed + d.tool_changes[b].changed }), { eligible: 0, changed: 0 });
@@ -852,6 +921,7 @@ export function renderMonthly(d: MonthlyData): string {
     meta('registry', d),
     '',
     ...structureSection(d),
+    ...purposeSection(d),
     '### Declared and observed',
     '',
     table(
