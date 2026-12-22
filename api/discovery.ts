@@ -106,21 +106,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // llms.txt: 최신 상황판 요약을 넣는다. 읽지 못하면 원본 그대로.
   if (file === "llms.txt") body = insertStatus(body, statusBlock(await statusP));
 
-  try {
-    const supabase = getSupabase();
-    if (supabase) {
-      // supabase-js 는 실패해도 throw 하지 않고 error 를 돌려준다 → 직접 확인해 로그에 남긴다
-      const { error } = await supabase.from("discovery_hits").insert({
-        path: `/${file}`,
-        method: req.method,
-        user_agent: header(req, "user-agent", 300),
-        referer: header(req, "referer", 300),
-      } as never);
-      if (error) console.error("discovery_hits insert failed", error.message);
-    }
-  } catch (err) {
-    console.error("discovery_hits insert failed", err);
-  }
+   // 방문은 middleware.ts 가 edge_hits 에 남긴다. discovery_hits 에 또 적던 것은 2026-12-22 에 멈춤(api/page.ts 와 같음)
 
   res.setHeader("Content-Type", contentType);
   res.setHeader("Link", BULK_DATA_LINK);

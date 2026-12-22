@@ -1992,15 +1992,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(404).send("Not found");
   }
 
-  // 방문 기록 (실패해도 페이지는 내려준다)
-  try {
-    if (supabase) {
-      const { error } = await supabase.from("discovery_hits").insert({ path, method: req.method, user_agent: ua, referer: header(req, "referer", 300) } as never);
-      if (error) console.error("discovery_hits insert failed", error.message);
-    }
-  } catch (err) {
-    console.error("discovery_hits insert failed", err);
-  }
+  // 방문은 middleware.ts 가 edge_hits 에 남긴다. discovery_hits 에 또 적던 것은 2026-12-22 에 멈춤(8,312건 중 8,309건이 겹침)
 
   res.setHeader("Content-Type", type);
   res.setHeader("Link", BULK_DATA_LINK);
