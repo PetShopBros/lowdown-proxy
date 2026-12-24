@@ -52,7 +52,7 @@ on:
         type: boolean
         default: false
       rotation_days:
-        description: '바깥 고리 간격 (빈 값 = 정기 실행은 저장소 변수 ROTATION_DAYS, 수동 실행은 끔)'
+        description: '바깥 고리 간격 (빈 값 = 정기 실행은 1 = 매일, 수동 실행은 끔)'
         type: string
         default: ''
 
@@ -107,8 +107,8 @@ jobs:
           TOOL_DEFS: ${{ (github.event_name == 'schedule' || inputs.daily) && '1' || '' }}
           COHORT_HOST_CAP: ${{ inputs.cohort_host_cap || '3' }}
           # 바깥 고리(순환 관찰): 저장소 변수 ROTATION_DAYS 로 켠다(기본 0 = 끔). 상태 계산 v2(supabase/2026-11-06_target_status_v2.sql) 적용 뒤에.
-          #   켜기: gh variable set ROTATION_DAYS --body 3 / 끄기: gh variable set ROTATION_DAYS --body 0
-          ROTATION_DAYS: ${{ inputs.rotation_days || ((github.event_name == 'schedule' || inputs.daily) && vars.ROTATION_DAYS) || '0' }}
+          # 2026-12-24: 1 = 전체 서버 매일(이반 결정). 저장소 변수 ROTATION_DAYS 는 더 이상 읽지 않는다. 되돌리려면 아래 '1' 을 '3' 으로.
+          ROTATION_DAYS: ${{ inputs.rotation_days || ((github.event_name == 'schedule' || inputs.daily) && '1') || '0' }}
           # Registry 491페이지(2026-10-24), Actions 에서 페이지당 약 1.6초 → 8분 상한으로는 부족
           REGISTRY_BUDGET_SEC: '1200'
 
