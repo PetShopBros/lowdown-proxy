@@ -31,6 +31,10 @@
 //         (2026-12-15) 12/11·12/12 에 한 호스트(gateway.pipeworx.io, 대상 약 800개)가 건당 2.6~4.3초로 느려져
 //         호스트당 동시 1건 규칙 때문에 그 호스트만 끝에 남아 job timeout(120분)에 걸렸다 → 재시도·요약·시장판까지 잃음.
 //         4800초(80분) + 뒤 단계(재시도·diff·도구 정의·저장 약 30분)가 120분 안에 들어간다.
+//         (2026-12-26) 전체 매일 점검부터 scanner.yml 에서 6000초(100분), job 상한 150분으로 쓴다.
+//       PROBE_LONGEST_HOST_WORKERS(기본 0) — 동시 접속 중 이만큼은 대상이 가장 많이 남은 호스트를 이어서 본다(호스트당 동시 1건은 그대로).
+//         (2026-12-26) 12/24 첫 전체 점검에서 호스트를 한 바퀴 도는 데 시간을 다 써, 대상이 몰린 호스트와 고정 표본 일부를 못 봤다.
+//         바깥 고리(rotating)가 아닌 대상(고정 표본·조회 대상·선언 주소)은 항상 먼저 시작한다.
 // 직후 재시도: 메인 probe 후 일시적일 수 있는 실패(timeout/연결 실패/408/429/5xx)만 호스트당 1건씩 다시 시도해
 //         같은 행의 metadata.retry 에 덧붙인다. 첫 시도 값은 바꾸지 않는다. 시간 예산을 넘긴 행은 retry 없이 남긴다.
 // 코호트: 해당 버전의 scanner_cohort 가 비어 있으면(Day 0) Registry 의 probe 가능 target 을 SHA-256 순으로 COHORT_SIZE 개 확정·저장하고,
@@ -423,6 +427,7 @@ async function main(): Promise<void> {
   const cohortVersionsOf = (targetId: string): string[] => (baseIds.has(targetId) ? [cohortBase, cohortVersion] : [cohortVersion]);
   const tProbe = Date.now();
   const probeDeadlineSec = envSeconds('PROBE_DEADLINE_SEC', 4800);
+  const longestHostWorkers = envSeconds('PROBE_LONGEST_HOST_WORKERS', 0);
   const probeDeadline = probeDeadlineSec > 0 ? t0 + probeDeadlineSec * 1000 : undefined;
 
   // 3) 호스트당 동시 1건, 호스트 간 최대 concurrency 건(호스트를 번갈아 선택) → 80행마다 즉시 저장 (중간 실패해도 앞선 데이터 보존)
@@ -505,6 +510,8 @@ async function main(): Promise<void> {
     },
     {
       deadline: probeDeadline,
+      isPriority: (job) => !rotatingNames.has(job.name),
+      longestHostWorkers,
       onResult: async (_job, row) => {
         (row.source === REQUESTED_SOURCE ? requestedRows : row.source === DECLARED_SOURCE ? declaredRows : row.source === ROTATING_SOURCE ? rotatingRows : all).push(row);
         pending.push(row);
@@ -531,6 +538,7 @@ async function main(): Promise<void> {
   const probeSec = Math.round((Date.now() - tProbe) / 1000);
   // 시간 예산을 넘겨 시작하지 못한 대상 — 호스트별로 남긴다(어느 호스트가 느려졌는지)
   const probeSkippedHosts = topHosts(probeSkipped.map((j) => j.remote.url));
+  const probeSkippedPriority = probeSkipped.filter((j) => !rotatingNames.has(j.name)).length;
   if (probeSkipped.length > 0) {
     console.error(`::warning::probe 시간 예산(${probeDeadlineSec}초) 초과로 ${probeSkipped.length}개 대상을 이번 실행에서 건너뜀 top_hosts=${JSON.stringify(probeSkippedHosts)}`);
   }
@@ -679,7 +687,10 @@ async function main(): Promise<void> {
     probe_per_host_concurrency: 1,
     probe_slowest_hosts_sec: JSON.stringify(slowestHosts),
     probe_deadline_sec: probeDeadlineSec > 0 ? probeDeadlineSec : 'off',
+    probe_concurrency: concurrency,
+    probe_longest_host_workers: longestHostWorkers,
     probe_skipped_budget: probeSkipped.length,
+    probe_skipped_priority: probeSkippedPriority,
     probe_skipped_top_hosts: JSON.stringify(probeSkippedHosts),
     est_bytes: `${all.length} rows × ~976 B ≈ ${((all.length * 976) / 1e6).toFixed(2)} MB`,
     scanner_version: SCANNER_VERSION,

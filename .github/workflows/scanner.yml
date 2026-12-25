@@ -93,7 +93,10 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           SCAN_LIMIT: ${{ inputs.limit }}
           # 2026-12-24: 전체 서버 매일 관찰(ROTATION_DAYS=1)에 맞춰 동시 접속 8 → 16. 호스트당 동시 1건 규칙은 그대로.
-          SCAN_CONCURRENCY: '16'
+          # 2026-12-26: 16 → 32, 그중 8은 대상이 가장 많이 남은 호스트 전담, 관측 상한 80분 → 100분
+          SCAN_CONCURRENCY: '32'
+          PROBE_LONGEST_HOST_WORKERS: '8'
+          PROBE_DEADLINE_SEC: '6000'
                     # 2026-11-24: 정시 본 실행(daily)에도 켠다. 늦은 예비 예약(22:17 KST)이 UTC 날짜를 넘겨 먼저 한 바퀴를 돈 날, 본 실행이 또 돌아 하루 2회가 됐음.
           SKIP_IF_DONE: ${{ (github.event_name == 'schedule' || inputs.daily) && '1' || '' }}
           # v3(2026-10-29): v2 5,000개 전부 + 추가 5,000개, 호스트당 상한 3. 선정 계산(10/29 plan-only): 후보 32,971, 부족분 0,

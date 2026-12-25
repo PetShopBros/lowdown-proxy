@@ -16,7 +16,7 @@ import type { LookupFunction } from 'node:net';
 //   0.3.0 — 2026-10-19 메인 probe 호스트당 동시 1건 / 0.4.0 — capabilities·names_hash 기록, 도구 이름 목록 별도 저장
 //   0.5.0 — 2026-10-21 metadata.tool_set_hash 기록, 도구 정의 원문 비공개 저장(scanner_tool_defs)
 //   (0.1.0 기간에도 재시도·대체·사유 분리가 추가됐으므로 그 기간 행의 정확한 코드는 알 수 없다)
-export const SCANNER_VERSION = '0.6.4'; // 0.6.4 (12-15): probe 시간 예산(PROBE_DEADLINE_SEC). 0.6.3 (11-13): Supabase 호스팅 차단, 자체 형식 결제(protocol other). 0.6.0 (2026-11-12): 402 응답의 결제 조건을 metadata.payment 로. 0.6.1: L402. 0.6.2 (11-13): cause·호스팅 차단·비표준 x402
+export const SCANNER_VERSION = '0.6.5'; // 0.6.5 (12-26): 점검 순서(고정 표본 먼저 + 대상이 많은 호스트 전담 자리). 0.6.4 (12-15): probe 시간 예산(PROBE_DEADLINE_SEC). 0.6.3 (11-13): Supabase 호스팅 차단, 자체 형식 결제(protocol other). 0.6.0 (2026-11-12): 402 응답의 결제 조건을 metadata.payment 로. 0.6.1: L402. 0.6.2 (11-13): cause·호스팅 차단·비표준 x402
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
 export const USER_AGENT = `lowdown-scanner/${SCANNER_VERSION}`;
 export const DEFAULT_REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
@@ -1572,53 +1572,97 @@ export interface RoundRobinResult<T, R> {
  * deadline(ms, now() 기준) 이후에는 새 항목을 시작하지 않는다(이미 시작한 항목은 끝까지 기다린다).
  * fn 은 throw 하지 않아야 한다(호출 측에서 감쌀 것).
  * onResult 는 항목마다 결과 직후 호출된다(중간 저장용). throw 하면 전체가 reject 된다.
+ *
+ * isPriority: true 인 항목을 먼저 시작한다(호스트 안에서도, 호스트 사이에서도). 시간 예산에 걸려도 이 항목들이 빠지지 않게 한다.
+ * longestHostWorkers: 이만큼의 worker 는 순서 대신 '남은 항목이 가장 많은 호스트'를 고른다. 호스트당 동시 1건이라
+ *   항목이 몰린 호스트는 처음부터 이어서 봐야 시간 안에 끝난다. 두 옵션을 주지 않으면 예전과 같은 순서다.
  */
 export async function runPerHostRoundRobin<T, R>(
   items: readonly T[],
   keyOf: (item: T) => string,
   concurrency: number,
   fn: (item: T) => Promise<R>,
-  opts: { deadline?: number; now?: () => number; onResult?: (item: T, result: R) => void | Promise<void> } = {},
+  opts: {
+    deadline?: number;
+    now?: () => number;
+    onResult?: (item: T, result: R) => void | Promise<void>;
+    isPriority?: (item: T) => boolean;
+    longestHostWorkers?: number;
+  } = {},
 ): Promise<RoundRobinResult<T, R>> {
   const now = opts.now ?? Date.now;
+  const isPriority = opts.isPriority;
   const queues = new Map<string, T[]>();
-  for (const it of items) {
+  // 먼저 볼 항목을 앞에 넣는다 → 각 호스트 큐의 앞쪽이 먼저 볼 항목이 된다(각 묶음 안의 순서는 그대로)
+  let ordered = items;
+  if (isPriority) {
+    const first = items.filter((it) => isPriority(it));
+    ordered = [...first, ...items.filter((it) => !isPriority(it))];
+  }
+  for (const it of ordered) {
     const k = keyOf(it);
     const q = queues.get(k);
     if (q) q.push(it);
     else queues.set(k, [it]);
   }
-  const hosts = [...queues.keys()];
+  // 고를 수 있는 호스트 목록. 끝난 호스트는 만났을 때 뺀다 — 호스트가 5만 개를 넘어서, 매번 처음부터 훑으면 고르는 일만으로 몇 분이 든다
+  const hostCount = queues.size;
+  const all = { hosts: [...queues.keys()], cursor: 0 };
+  const headIsPriority = (q: T[]): boolean => q.length > 0 && isPriority !== undefined && isPriority(q[0] as T);
+  const priority = { hosts: isPriority ? all.hosts.filter((h) => headIsPriority(queues.get(h) as T[])) : [], cursor: 0 };
+  let crowded = all.hosts.filter((h) => (queues.get(h) as T[]).length > 1);
   const busy = new Set<string>();
   const results: Array<{ item: T; result: R }> = [];
-  let cursor = 0;
   let remaining = items.length;
   let waiters: Array<() => void> = [];
 
-  const pick = (): { host: string; item: T } | null => {
-    for (let k = 0; k < hosts.length; k++) {
-      const i = (cursor + k) % hosts.length;
-      const h = hosts[i] as string;
-      const q = queues.get(h) as T[];
-      if (!busy.has(h) && q.length > 0) {
-        cursor = (i + 1) % hosts.length;
-        remaining--;
-        return { host: h, item: q.shift() as T };
+  const take = (h: string): { host: string; item: T } => {
+    remaining--;
+    return { host: h, item: (queues.get(h) as T[]).shift() as T };
+  };
+  /** 목록에서 호스트를 번갈아 고른다. usable 이 아닌 호스트는 다시 쓸 일이 없으므로 목록에서 뺀다 */
+  const pickNext = (ring: { hosts: string[]; cursor: number }, usable: (q: T[]) => boolean): { host: string; item: T } | null => {
+    let busySeen = 0;
+    while (busySeen < ring.hosts.length) {
+      if (ring.cursor >= ring.hosts.length) ring.cursor = 0;
+      const h = ring.hosts[ring.cursor] as string;
+      if (!usable(queues.get(h) as T[])) {
+        ring.hosts.splice(ring.cursor, 1);
+        continue;
       }
+      ring.cursor++;
+      if (!busy.has(h)) return take(h);
+      busySeen++;
     }
     return null;
   };
+  /** 남은 항목이 가장 많은 호스트. 2개 이상 남은 호스트가 없으면 null */
+  const pickLongest = (): { host: string; item: T } | null => {
+    crowded = crowded.filter((h) => (queues.get(h) as T[]).length > 1);
+    let best: string | null = null;
+    let bestLeft = 1;
+    for (const h of crowded) {
+      const left = (queues.get(h) as T[]).length;
+      if (left > bestLeft && !busy.has(h)) {
+        best = h;
+        bestLeft = left;
+      }
+    }
+    return best === null ? null : take(best);
+  };
+  const pick = (longest: boolean): { host: string; item: T } | null =>
+    (longest ? pickLongest() : null) ?? pickNext(priority, headIsPriority) ?? pickNext(all, (q) => q.length > 0);
   const wakeAll = () => {
     const w = waiters;
     waiters = [];
     for (const f of w) f();
   };
 
-  const worker = async (): Promise<void> => {
+  const worker = async (longest: boolean): Promise<void> => {
     for (;;) {
       if (remaining === 0) return;
       if (opts.deadline !== undefined && now() >= opts.deadline) return;
-      const next = pick();
+      const next = pick(longest);
       if (!next) {
         // 남은 항목의 호스트가 모두 처리 중 → 하나가 끝날 때까지 대기
         await new Promise<void>((r) => waiters.push(r));
@@ -1638,8 +1682,10 @@ export async function runPerHostRoundRobin<T, R>(
     }
   };
 
-  const n = Math.min(Math.max(1, concurrency), Math.max(1, hosts.length));
-  await Promise.all(Array.from({ length: n }, worker));
+  const n = Math.min(Math.max(1, concurrency), Math.max(1, hostCount));
+  // 전담 자리는 전체의 절반까지만 — 나머지는 늘 번갈아 고르는 순서로 돈다
+  const longestWorkers = Math.min(Math.max(0, opts.longestHostWorkers ?? 0), Math.floor(n / 2));
+  await Promise.all(Array.from({ length: n }, (_, i) => worker(i < longestWorkers)));
   return { results, skipped: [...queues.values()].flat() };
 }
 

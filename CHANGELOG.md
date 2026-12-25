@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (2026-12-26, scanner 0.6.5: order of the daily check)
+- The daily check now starts with the fixed sample, looked-up servers and declared addresses, then the remaining Registry servers. Of 32 parallel requests (16 before), 8 stay with the hosts that have the most servers left. There is still never more than one request at a time to a host. New requests stop 100 minutes after the run begins (80 before).
+- Why: on 2026-12-24, the first day every server was due, the run reached its time limit with 21,491 of 75,416 targets not checked. 956 servers of the fixed sample had no observation that day (206 the day before). Counts for 2026-12-24 are not directly comparable with other days; a server without a check is not counted as a failure.
+- The run summary adds `probe_concurrency`, `probe_longest_host_workers` and `probe_skipped_priority`.
+
 ### Added (2026-12-22, monthly report: what MCP servers are for)
 - Section 3 of the monthly report gains "What MCP servers are for": active Registry entries placed in 32 fields by fixed word rules over the entry name, the Registry description and the names of the tools it lists. For each field: entries, accounts, new entries, and how many of the checked servers answered `tools/list` without credentials or asked for them. Entries that do not say enough are counted as not classified. No server or account names.
 - The rules (`purpose-v4`, `scanner/purpose-words.ts`) are used for these totals only. Server pages, the lookup API and the datasets do not carry a field.

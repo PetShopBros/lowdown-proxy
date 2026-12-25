@@ -980,6 +980,51 @@ describe('직후 재시도', () => {
     assert.deepEqual(skipped.sort(), ['a2', 'a3']);
   });
 
+  test('isPriority: 먼저 볼 항목을 호스트 안에서도 호스트 사이에서도 먼저', async () => {
+    const order: string[] = [];
+    // 대문자 = 먼저 볼 항목. a 호스트는 뒤에 있는 A2 가 a1 보다 먼저, c 는 먼저 볼 항목이 없어 맨 뒤 바퀴
+    await runPerHostRoundRobin(['a1', 'c1', 'A2', 'b1', 'B2', 'B3'], (s) => (s[0] as string).toLowerCase(), 1, async (s) => {
+      order.push(s);
+    }, { isPriority: (s) => s[0] === (s[0] as string).toUpperCase() });
+    assert.deepEqual(order.slice(0, 3).sort(), ['A2', 'B2', 'B3']);
+    assert.deepEqual(order.slice(3).sort(), ['a1', 'b1', 'c1']);
+  });
+
+  test('isPriority: 시간 예산에 걸려도 먼저 볼 항목은 남지 않음', async () => {
+    let t = 0;
+    const { skipped } = await runPerHostRoundRobin(
+      ['a1', 'b1', 'c1', 'd1', 'A9', 'C9'],
+      (s) => (s[0] as string).toLowerCase(),
+      1,
+      async () => {
+        t += 10;
+      },
+      { deadline: 30, now: () => t, isPriority: (s) => s.endsWith('9') },
+    );
+    assert.equal(skipped.length, 3);
+    assert.ok(skipped.every((s) => !s.endsWith('9')));
+  });
+
+  test('longestHostWorkers: 대상이 몰린 호스트를 처음부터 이어서 봄, 호스트당 동시 1건 유지', async () => {
+    // big 20개 + 1개짜리 호스트 40개, 동시 2(전담 1). 항목마다 같은 시간 → 전담이 있으면 약 30걸음, 없으면 약 40걸음
+    const items = [...Array.from({ length: 40 }, (_, i) => `s${i}/x`), ...Array.from({ length: 20 }, (_, i) => `big/${i}`)];
+    const host = (s: string): string => s.split('/')[0] as string;
+    const order: string[] = [];
+    let bigActive = 0;
+    let maxBig = 0;
+    const { results, skipped } = await runPerHostRoundRobin(items, host, 2, async (s) => {
+      order.push(s);
+      if (host(s) === 'big') maxBig = Math.max(maxBig, ++bigActive);
+      await new Promise((r) => setTimeout(r, 1));
+      if (host(s) === 'big') bigActive--;
+    }, { longestHostWorkers: 1 });
+    assert.equal(results.length, 60);
+    assert.deepEqual(skipped, []);
+    assert.equal(maxBig, 1);
+    assert.equal(order.slice(0, 2).some((s) => host(s) === 'big'), true);
+    assert.ok(order.slice(0, 45).filter((s) => host(s) === 'big').length >= 15);
+  });
+
   test('onResult: 항목마다 호출, 호스트를 놓은 뒤 호출', async () => {
     const seen: string[] = [];
     let running = 0;
