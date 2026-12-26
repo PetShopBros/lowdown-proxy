@@ -393,6 +393,168 @@ export function atAGlance(j: Record<string, any>): string {
   );
 }
 
+// ── 30일 그래프 (2026-12-26, 이반 승인) ──────────────────────────────
+// 서버 하나의 도구 수·점검 결과·도구 정의 변경일을 그림 한 장으로. 조회 응답에 이미 있는 값만 쓴다(새 수집·저장 없음).
+//   서버 페이지에는 <svg> 를 그대로 심는다(요청이 늘지 않음). /servers/{ns}/{name}/chart.svg 는 README 등에 붙이는 용도(kind=chart).
+//   판정·점수·가동률(%) 없음. 점검일이 아니었던 날, 점검했어야 하는데 기록이 없는 날, 응답 없음을 서로 다르게 그린다.
+type ChartCell = "answered" | "auth" | "payment" | "other" | "missing" | "none";
+export type ChartData = {
+  from: string;
+  to: string;
+  cells: Array<{ day: string; cell: ChartCell; tools: number | null; changed: boolean }>;
+};
+const CHART_DAYS = 30;
+const CELL_TEXT: Record<ChartCell, string> = {
+  answered: "answered",
+  auth: "asked for authentication",
+  payment: "asked for payment",
+  other: "no usable answer",
+  missing: "scheduled, no record",
+  none: "not scheduled",
+};
+const CELL_ORDER: readonly ChartCell[] = ["answered", "auth", "payment", "other", "missing", "none"];
+
+/** 조회 응답(또는 서버 카드) → 그래프 값. 관찰한 날이 없으면 null. 마지막 관찰일까지 30일. */
+export function chartData(j: Record<string, any> | null): ChartData | null {
+  const sc = objOf(j?.scanner);
+  const byDay = new Map<string, Record<string, any>>();
+  for (const d of Array.isArray(sc?.daily_30d) ? sc!.daily_30d : []) {
+    const k = day(d?.day);
+    if (k) byDay.set(k, d);
+  }
+  if (byDay.size === 0) return null;
+  const to = [...byDay.keys()].sort().at(-1)!;
+  const missing = new Set((Array.isArray(sc?.missing_days) ? sc!.missing_days : []).map((m: any) => day(m?.day)).filter(Boolean));
+  const changed = new Set(
+    (Array.isArray(objOf(sc?.definition_changes)?.events) ? sc!.definition_changes.events : [])
+      .filter((e: any) => Array.isArray(e?.kinds) && e.kinds.some((k: unknown) => k === "schema_changed" || k === "description_changed" || k === "tool_names_changed"))
+      .map((e: any) => day(e.day)),
+  );
+  const cells: ChartData["cells"] = [];
+  for (let i = CHART_DAYS - 1; i >= 0; i--) {
+    const k = new Date(Date.parse(`${to}T00:00:00Z`) - i * 86_400_000).toISOString().slice(0, 10);
+    const d = byDay.get(k);
+    const answered = d ? d.reached_level === 2 || d.retry_reached_level === 2 : false;
+    const cell: ChartCell = !d
+      ? missing.has(k) ? "missing" : "none"
+      : answered ? "answered"
+      : d.http_status === 401 || d.http_status === 403 ? "auth"
+      : d.http_status === 402 ? "payment"
+      : "other";
+    cells.push({ day: k, cell, tools: answered ? int(d!.tool_count) : null, changed: changed.has(k) });
+  }
+  return { from: cells[0]!.day, to, cells };
+}
+
+/** 그래프 → SVG. inline 이면 서버 페이지의 색(밝은·어두운 화면)을 따르고, 아니면 흰 바탕 그림 한 장. data 가 null 이면 "기록 없음" 그림. */
+export function renderChart(name: string, data: ChartData | null, opts: { inline?: boolean } = {}): string {
+  const inline = opts.inline === true;
+  const c = inline
+    ? { fg: "var(--fg)", muted: "var(--muted)", line: "var(--line)", bg: "var(--bg)" }
+    : { fg: "#1B1B2A", muted: "#5A5A6E", line: "#E6E6EE", bg: "#FFFFFF" };
+  const LINE = "#7C5CFF";
+  const CHANGE = "#E0364A";
+  const FILL: Record<ChartCell, string | null> = { answered: "#1F9E8A", auth: "#C98A1B", payment: "#4F7FD9", other: "#8A8A99", missing: null, none: null };
+  const W = 820;
+  const text = (x: number, y: number, s: string, size: number, o: { bold?: boolean; color?: string; anchor?: string } = {}) =>
+    `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size}"${o.bold ? ' font-weight="700"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} style="fill:${o.color ?? c.fg}">${esc(s)}</text>`;
+  const shown = name.length > 62 ? `${name.slice(0, 61)}…` : name;
+  const frame = (h: number, label: string, inner: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" ${inline ? 'style="display:block;width:100%;min-width:620px;height:auto"' : `width="${W}" height="${h}"`} viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(label)}" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">` +
+    `<title>${esc(label)}</title>` +
+    `<rect x=".5" y=".5" width="${W - 1}" height="${h - 1}" rx="12" style="fill:${c.bg};stroke:${c.line}"/>${inner}</svg>`;
+
+  if (!data) {
+    return frame(120, `Lowdown: no daily check recorded for ${name}`, text(32, 48, shown, 20, { bold: true }) + text(32, 80, "Lowdown has no daily check recorded for this server.", 15, { color: c.muted }));
+  }
+
+  const X0 = 32;
+  const STEP = 24.4;
+  const CW = 18;
+  const mid = (i: number) => X0 + i * STEP + CW / 2;
+  const out: string[] = [text(32, 44, shown, 20, { bold: true }), text(32, 68, `${data.from} to ${data.to}, one check a day at most`, 14, { color: c.muted })];
+  let y = 104;
+
+  const withTools = data.cells.map((x, i) => ({ i, ...x })).filter((x) => x.tools !== null) as Array<{ i: number; tools: number; day: string; changed: boolean }>;
+  if (withTools.length > 0) {
+    out.push(text(32, y, "Tools listed", 14, { bold: true }));
+    const top = y + 38;
+    const base = y + 130;
+    const max = Math.max(1, ...withTools.map((x) => x.tools));
+    const py = (n: number) => base - (n / max) * (base - top);
+    out.push(`<line x1="${X0}" x2="${mid(29) + 9}" y1="${base}" y2="${base}" style="stroke:${c.line}"/>`, text(mid(29) + 16, base + 5, "0", 13, { color: c.muted }));
+    const pts: string[] = [];
+    let prev: number | null = null;
+    for (const x of withTools) {
+      if (prev !== null && prev !== x.tools) pts.push(`${mid(x.i).toFixed(1)},${py(prev).toFixed(1)}`);
+      pts.push(`${mid(x.i).toFixed(1)},${py(x.tools).toFixed(1)}`);
+      prev = x.tools;
+    }
+    out.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${LINE}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`);
+    for (const x of withTools) if (x.changed) out.push(`<circle cx="${mid(x.i).toFixed(1)}" cy="${py(x.tools).toFixed(1)}" r="5" stroke="${CHANGE}" stroke-width="3" style="fill:${c.bg}"/>`);
+    const first = withTools[0]!;
+    const last = withTools[withTools.length - 1]!;
+    if (first.tools !== last.tools) out.push(text(mid(first.i) - 4, py(first.tools) - 11, String(first.tools), 15, { bold: true }));
+    out.push(text(mid(last.i) + 16, py(last.tools) + 5, String(last.tools), 15, { bold: true }));
+    y = base + 42;
+  } else {
+    out.push(text(32, y, "No tool list was read in this period.", 14, { color: c.muted }));
+    y += 36;
+  }
+
+  out.push(text(32, y, "Daily check", 14, { bold: true }));
+  const cy = y + 12;
+  data.cells.forEach((x, i) => {
+    const fill = FILL[x.cell];
+    const at = `x="${(X0 + i * STEP).toFixed(1)}" y="${cy}" width="${CW}" height="24" rx="4"`;
+    const tip = `<title>${esc(`${x.day}: ${CELL_TEXT[x.cell]}`)}</title>`;
+    if (fill) out.push(`<rect ${at} fill="${fill}">${tip}</rect>`);
+    else if (x.cell === "missing") out.push(`<rect ${at} fill="none" stroke="#8A8A99" stroke-width="1.5" stroke-dasharray="3 3">${tip}</rect>`);
+    else out.push(`<circle cx="${mid(i).toFixed(1)}" cy="${cy + 12}" r="2" style="fill:${c.muted}">${tip}</circle>`);
+  });
+  for (const i of [0, 10, 20, 29]) out.push(text(mid(i), cy + 44, data.cells[i]!.day.slice(5), 13, { color: c.muted, anchor: "middle" }));
+
+  // 설명 줄: 그림에 실제로 나온 것만. 길면 다음 줄로
+  let lx = 32;
+  let ly = cy + 76;
+  const item = (mark: (x: number, y: number) => string, label: string) => {
+    const w = 20 + label.length * 7.2 + 22;
+    if (lx + w > W - 20) {
+      lx = 32;
+      ly += 24;
+    }
+    out.push(mark(lx, ly), text(lx + 20, ly, label, 13, { color: c.muted }));
+    lx += w;
+  };
+  for (const k of CELL_ORDER) {
+    if (!data.cells.some((x) => x.cell === k)) continue;
+    item((x, yy) =>
+      FILL[k] ? `<rect x="${x}" y="${yy - 11}" width="13" height="13" rx="3" fill="${FILL[k]}"/>`
+      : k === "missing" ? `<rect x="${x + 0.5}" y="${yy - 10.5}" width="12" height="12" rx="3" fill="none" stroke="#8A8A99" stroke-width="1.5" stroke-dasharray="3 3"/>`
+      : `<circle cx="${x + 6.5}" cy="${yy - 4.5}" r="2" style="fill:${c.muted}"/>`, CELL_TEXT[k]);
+  }
+  if (withTools.some((x) => x.changed)) item((x, yy) => `<circle cx="${x + 6.5}" cy="${yy - 4.5}" r="4.5" fill="none" stroke="${CHANGE}" stroke-width="3"/>`, "tool definitions changed");
+  ly += 28;
+  out.push(text(32, ly, "Lowdown, recorded facts from one network location. Not a score or an availability measure.", 13, { color: c.muted }));
+
+  const answered = data.cells.filter((x) => x.cell === "answered").length;
+  const checked = data.cells.filter((x) => x.cell !== "none" && x.cell !== "missing").length;
+  const changes = data.cells.filter((x) => x.changed).length;
+  const label = `${name}, ${data.from} to ${data.to}: answered on ${answered} of ${checked} check days; tool definitions changed on ${changes} day${changes === 1 ? "" : "s"}`;
+  return frame(ly + 22, label, out.join(""));
+}
+
+/** 서버 페이지에 심는 그래프 + README 에 붙이는 한 줄. 관찰한 날이 없으면 빈 문자열. */
+export function chartBlock(name: string, j: Record<string, any>): string {
+  const data = chartData(j);
+  if (!data) return "";
+  const page = `${BADGE_SITE}${pagePath(name)}`;
+  return (
+    `<section id="chart"><h2>Last 30 days</h2><div class="scroll">${renderChart(name, data, { inline: true })}</div>` +
+    `<p class="muted">This chart as an image, redrawn from the daily record: <code>${esc(`[![Lowdown chart](${page}/chart.svg)](${page}?ref=badge)`)}</code></p></section>`
+  );
+}
+
 // 변경 알림 관심 버튼 (2026-11-27): 기능이 없는 상태에서 수요만 센다. 가격·약속 문구 없음.
 //   GET 양식 → 같은 페이지 ?interest=alerts. 누른 기록은 middleware 가 edge_hits 경로로 남긴다(새 저장소 없음).
 //   링크(<a>)가 아니라 양식 버튼: 크롤러가 따라가 부풀리지 않게.
@@ -509,6 +671,7 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   );
 
   // 한눈에 보기 (2026-11-27): 첫 화면에. 관찰 기록이 있는 서버만. 바로 아래 변경 알림 관심 버튼.
+  if (st) parts.push(chartBlock(name, j));
   parts.push(atAGlance(j));
   // 그날 이후 바뀐 것 (2026-12-10): 관찰 기록이 있는 서버만. 단추·날짜는 링크·폼이라 스크립트 없이 사람·AI 모두 따라간다.
   if (st) {
@@ -1829,6 +1992,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader("Cache-Control", "no-store");
     return res.status(503).send("Temporarily unavailable. Retry later.");
   };
+
+  // 그래프 이미지 (2026-12-26): 서버 카드 1행만 읽는다(배지와 같은 원천). CDN 하루, 브라우저 1시간.
+  //   없는 서버도 200 + "기록 없음" 그림 — 남의 README 에서 이미지가 깨지지 않게. DB 를 못 읽으면 503(기록 없음이라고 말하지 않는다).
+  if (kind === "chart") {
+    const name = `${typeof req.query.ns === "string" ? req.query.ns : ""}/${typeof req.query.name === "string" ? req.query.name : ""}`;
+    if (!NAME_RE.test(name)) return res.status(404).send("Not found");
+    if (!supabase) return unavailable();
+    const r = await supabase.from("server_cards").select("body").eq("target_id", `mcp:${name}`).limit(1);
+    if (r.error) return unavailable();
+    const raw = (r.data ?? [])[0]?.body as unknown;
+    let card: Record<string, any> | null = null;
+    try {
+      card = objOf(typeof raw === "string" ? JSON.parse(raw) : raw);
+    } catch {
+      return unavailable();
+    }
+    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400");
+    return res.status(200).send(req.method === "HEAD" ? "" : renderChart(name, chartData(card)));
+  }
 
   let path = "";
   let noStore = false;

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-26, a 30-day chart for each server)
+- Server pages show the last 30 days as a chart: the number of tools listed, the result of each check, and the days tool definitions changed. Days that were not scheduled, scheduled days without a record and checks without a usable answer are drawn differently. It uses the values already in the record; there is no score and no availability percentage.
+- `GET /servers/{namespace}/{name}/chart.svg` returns the same chart as an image for a README. It is redrawn from the daily record and cached for up to a day. A server without a record gets an image that says so.
+
 ### Fixed (2026-12-26, records of servers whose check interval changed)
 - Servers outside the fixed sample were checked every 3 days until 2026-12-23 and have been checked daily since 2026-12-24. After the change, the record applied the daily interval to the whole 30-day window: days that were never scheduled appeared as missing checks, `checks_30d.scheduled` was too high, consecutive runs ended early, and `scanner.observation_basis` said `on_request`. Each day is now judged by the interval in effect at the time (`target_status` version 5). The observations themselves are unchanged, and so are the values for the fixed sample.
 - `status.check_interval_note` states the change for these servers, and the first sentence no longer calls the earlier checks daily.

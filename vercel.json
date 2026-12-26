@@ -130,6 +130,10 @@
       "destination": "/api/page?kind=index"
     },
     {
+      "source": "/servers/:ns/:name/chart.svg",
+      "destination": "/api/page?kind=chart&ns=:ns&name=:name"
+    },
+    {
       "source": "/servers/:ns/:name/badge.svg",
       "destination": "/api/badge?ns=:ns&name=:name"
     },
