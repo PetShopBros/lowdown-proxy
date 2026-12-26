@@ -619,7 +619,7 @@ async function main(): Promise<void> {
         const now = new Date().toISOString();
         const namesOf = (r: ObservationRow) => toolNamesByRow.get(r);
         // 도구 이름 목록은 바깥 고리 대상도 저장(조회 응답의 도구 목록). 최초 관측(first seen)은 지금처럼 고정 코호트만.
-        const sets = toolSetRows([...all, ...rotatingRows], namesOf, { now, scanRunId: runId });
+        const sets = toolSetRows([...all, ...requestedRows, ...rotatingRows], namesOf, { now, scanRunId: runId });
         const prev = await fetchFirstSeen(cohortReadCfg);
         const fs = computeFirstSeen(prev, aggregateObserved(all, namesOf), { now, scanRunId: runId });
         let written = 'dry-run (not written)';
