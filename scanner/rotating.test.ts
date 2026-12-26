@@ -76,4 +76,52 @@ describe('상태 첫 문장·블록: 순환 관찰', async () => {
     assert.deepEqual(miss.map((m: any) => m.day), ['2026-11-12']);
     assert.equal(rep.missingDays(observed, '2026-11-09', NOW, new Map()).length, 5); // 매일 기준이면 10~14 중 12 포함 5일
   });
+
+  // 2026-12-24: 순환이 3일마다 → 매일
+  const NOW2 = Date.parse('2026-12-26T00:12:00Z');
+  const switched = (o: Record<string, unknown> = {}) => row({
+    latest_day: '2026-12-25', streak_days: 12, streak_start_day: '2026-11-26', streak_break: 'window_start', observed_days_30d: 12, answered_days_30d: 12,
+    latest_tool_count: 22, check_interval_days: 1, scheduled_checks_30d: 12, first_day_30d: '2026-11-26', definition_version: 5, computed_at: '2026-12-26T03:37:00Z', ...o,
+  });
+
+  test('간격이 바뀐 대상: daily check 라고 하지 않고 바뀐 날을 밝힌다', () => {
+    const r = rep.shapeStatus(switched(), NOW2)!;
+    assert.equal(r.lead, 'Answered initialize and tools/list on all 12 checks recorded in the last 30 days (2026-11-26 to 2026-12-25) (checked every 3 days until 2026-12-23, daily since 2026-12-24); 22 tools listed.');
+    assert.equal(r.block.checks_30d.scheduled, 12);
+    assert.equal(r.block.check_interval_days, 1);
+    assert.match(r.block.check_interval_note, /every 3 days until 2026-12-23, daily since 2026-12-24/);
+  });
+
+  test('간격이 바뀐 대상: v4 요약의 예정 점검 수·끊긴 이유는 쓰지 않는다', () => {
+    const r = rep.shapeStatus(switched({ definition_version: 4, scheduled_checks_30d: 30, streak_days: 2, streak_start_day: '2026-12-24', streak_break: 'not_observed' }), NOW2)!;
+    assert.equal(r.block.checks_30d.scheduled, undefined);
+    assert.doesNotMatch(r.lead, /no record|has no check/);
+  });
+
+  test('간격이 바뀐 대상: v5 에서 빠진 예정 점검은 그대로 말한다', () => {
+    const r = rep.shapeStatus(switched({ streak_days: 1, streak_start_day: '2026-12-25', streak_break: 'not_observed', scheduled_checks_30d: 13 }), NOW2)!;
+    assert.match(r.lead, /1 of 13 scheduled checks have no record\. The scheduled check before 2026-12-25 has no record\.$/);
+  });
+
+  test('12/24 이후 처음 본 순환 대상은 그냥 매일', () => {
+    const r = rep.shapeStatus(switched({ streak_days: 2, observed_days_30d: 2, answered_days_30d: 2, streak_start_day: '2026-12-24', first_day_30d: '2026-12-24', scheduled_checks_30d: 2 }), NOW2)!;
+    assert.match(r.lead, /on all 2 daily checks/);
+    assert.equal(r.block.check_interval_note, undefined);
+  });
+
+  test('빠진 날: 3일 간격이던 기간은 예정일만, 12/24 부터는 매일', () => {
+    const iv = (days: string[]) => rep.intervalsFromRows(days.map((d) => ({ observed_at: `${d}T01:30:00Z`, source: 'scanner_rotating', rotation_days: d >= '2026-12-24' ? '1' : '3' })));
+    const miss = (days: string[], start = days[0]!) => rep.missingDays(new Set(days), start, NOW2, new Map(), iv(days)).map((m: any) => m.day);
+    assert.deepEqual(miss(['2026-12-17', '2026-12-20', '2026-12-23', '2026-12-24', '2026-12-25']), []); // 예정대로 다 봄
+    assert.deepEqual(miss(['2026-12-21', '2026-12-24', '2026-12-25']), []);
+    assert.deepEqual(miss(['2026-12-22', '2026-12-25']), ['2026-12-24']); // 12/24 첫 전체 점검에서 빠진 서버
+    assert.deepEqual(miss(['2026-12-20', '2026-12-25']), ['2026-12-23', '2026-12-24']);
+    assert.deepEqual(miss(['2026-12-22']), ['2026-12-24', '2026-12-25']);
+    assert.deepEqual(miss(['2026-12-23', '2026-12-24', '2026-12-25'], '2026-12-16'), ['2026-12-17', '2026-12-20']); // 창 앞쪽은 첫 관찰일 간격으로
+  });
+
+  test('그날 매일 줄이 있으면 간격 1', () => {
+    const m = rep.intervalsFromRows([{ observed_at: '2026-12-01T01:00:00Z', source: 'scanner_rotating', rotation_days: '3' }, { observed_at: '2026-12-01T01:05:00Z', source: 'scanner_requested' }]);
+    assert.equal(m.get('2026-12-01'), 1);
+  });
 });

@@ -22,6 +22,8 @@ export const DEFAULT_TREND_FROM = '2026-10-07';
 // 순환 대상은 마지막 관찰 뒤 4일이 지나면 서버 페이지·점검표에서 "not a current status"가 된다(api/find.ts ROTATING_STALE_DAYS).
 export const ROTATION_STEADY_FROM = '2026-11-11';
 export const ROTATING_GAP_DAYS = 4;
+/** 순환 대상이 3일마다 → 매일로 바뀐 날(UTC). api/reputation 의 ROTATION_DAILY_FROM, supabase target_status v5 의 daily_from 과 같은 값 */
+export const ROTATION_DAILY_FROM = '2026-12-24';
 const DAY_MS = 86_400_000;
 
 export type Basis = 'fixed' | 'rotating' | 'requested';
@@ -581,7 +583,7 @@ export const SECTIONS: MonthlyData['sections'] = {
     reproducible: true,
   },
   transitions: {
-    basis: 'Same servers, first observed day of the month compared with the last. Split by how a server is observed: fixed sample (daily), rotating (every 3 days, started 2026-11-06), on request (daily after a lookup).',
+    basis: 'Same servers, first observed day of the month compared with the last. Split by how a server is observed: fixed sample (daily), rotating (every 3 days from 2026-11-06 to 2026-12-23, daily since 2026-12-24), on request (daily after a lookup).',
     reproducible: true,
   },
   trend: {
@@ -681,7 +683,14 @@ function meta(key: string, d: MonthlyData): string {
 const PAYMENT_PROTOCOL_LABEL: Record<(typeof PAYMENT_PROTOCOLS)[number], string> = { x402: 'x402', mpp: 'MPP', l402: 'L402', other: 'other format' };
 const PAYMENT_PLATFORM_LABEL: Record<(typeof PAYMENT_PLATFORMS)[number] | 'other', string> = { vercel: 'Vercel', alpic: 'Alpic', supabase: 'Supabase', other: 'other platform' };
 
-const BASIS_LABEL: Record<Basis, string> = { fixed: 'Fixed sample (daily)', rotating: 'Rotating (every 3 days)', requested: 'On request (daily)' };
+/** 관찰 방식 이름표. 순환 대상의 간격은 그 달에 실제로 쓴 값으로 적는다 */
+export function basisLabels(range: Pick<MonthRange, 'startDay' | 'endDay'>): Record<Basis, string> {
+  const rotating =
+    range.endDay <= ROTATION_DAILY_FROM ? 'every 3 days'
+    : range.startDay >= ROTATION_DAILY_FROM ? 'daily'
+    : `every 3 days, daily from ${ROTATION_DAILY_FROM}`;
+  return { fixed: 'Fixed sample (daily)', rotating: `Rotating (${rotating})`, requested: 'On request (daily)' };
+}
 
 /**
  * 6절 표 (2026-12-10): 레이다 R1·R2 를 바뀐 부분별로 나누고, 서버 버전이 그대로였던 비율(R2)을 붙인다.
@@ -825,6 +834,7 @@ export function purposeSection(d: MonthlyData): string[] {
 }
 
 export function renderMonthly(d: MonthlyData): string {
+  const labels = basisLabels(parseMonth(d.month));
   const s = d.status;
   const tc = BASES.reduce((a, b) => ({ eligible: a.eligible + d.tool_changes[b].eligible, changed: a.changed + d.tool_changes[b].changed }), { eligible: 0, changed: 0 });
   const c = d.counts;
@@ -875,7 +885,7 @@ export function renderMonthly(d: MonthlyData): string {
       ['Observed', 'Compared', 'Became reachable', 'Became unreachable', 'Unchanged'],
       BASES.map((b) => {
         const t = d.transitions[b];
-        return [BASIS_LABEL[b], n(t.compared), n(t.became_reachable), n(t.became_unreachable), n(t.unchanged)];
+        return [labels[b], n(t.compared), n(t.became_reachable), n(t.became_unreachable), n(t.unchanged)];
       }),
     ),
     '',
@@ -942,7 +952,7 @@ export function renderMonthly(d: MonthlyData): string {
       ['Observed', 'Servers with 2+ tool lists', 'Changed', 'Share'],
       BASES.map((b) => {
         const t = d.tool_changes[b];
-        return [BASIS_LABEL[b], n(t.eligible), n(t.changed), pct(t.changed, t.eligible)];
+        return [labels[b], n(t.eligible), n(t.changed), pct(t.changed, t.eligible)];
       }),
     ),
     '',
@@ -994,9 +1004,9 @@ export function renderMonthly(d: MonthlyData): string {
     table(
       ['Observed', 'Servers', 'Coverage'],
       [
-        [BASIS_LABEL.fixed, n(d.coverage.fixed.servers), d.coverage.fixed.median_days === null ? 'n/a' : `median ${d.coverage.fixed.median_days} of ${d.coverage.month_days} days`],
+        [labels.fixed, n(d.coverage.fixed.servers), d.coverage.fixed.median_days === null ? 'n/a' : `median ${d.coverage.fixed.median_days} of ${d.coverage.month_days} days`],
         [
-          BASIS_LABEL.rotating,
+          labels.rotating,
           n(d.coverage.rotating.servers),
           `${n(d.coverage.rotating.over_gap)} of ${n(d.coverage.rotating.compared)} (${pct(d.coverage.rotating.over_gap, d.coverage.rotating.compared)}) had a gap of more than ${d.coverage.rotating.gap_days} days since ${d.coverage.rotating.steady_from}` +
             (d.coverage.rotating.stale_in_registry === null
@@ -1029,7 +1039,7 @@ export const RECORDS_SECTION: readonly string[] = [
     ['Record', 'Published', 'Read it with'],
     [
       [
-        'Protocol check: `initialize` and `tools/list` without credentials, no tool is called. A fixed sample of Registry entries daily (since 2026-10-07; 10,000 entries since 2026-10-29), the other Registry remotes every 3 days (since 2026-11-06), servers looked up on Lowdown daily (since 2026-10-27).',
+        'Protocol check: `initialize` and `tools/list` without credentials, no tool is called. A fixed sample of Registry entries daily (since 2026-10-07; 10,000 entries since 2026-10-29), the other Registry remotes daily since 2026-12-24 (every 3 days from 2026-11-06 to 2026-12-23), servers looked up on Lowdown daily (since 2026-10-27).',
         'Yes, daily dataset',
         'menu `status`, `history`',
       ],

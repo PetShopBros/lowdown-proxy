@@ -655,7 +655,7 @@ const REGISTRY_RECORDS_SINCE = "2026-10-19";
 const METHOD = {
   requests: "POST initialize, then tools/list. No tool calls and no authentication.",
   vantage: "One network location (GitHub Actions). A timeout or refusal means not reachable from there, not necessarily from everywhere.",
-  frequency: "Once per day for a fixed sample of MCP Registry entries with a streamable-http remote and for entries looked up through this API (observation_basis: on_request, from the day after the lookup); the other entries are checked in rotation every few days (observation_basis: rotating, see status.check_interval_days).",
+  frequency: "Once per day for a fixed sample of MCP Registry entries with a streamable-http remote and for entries looked up through this API (observation_basis: on_request, from the day after the lookup); the other entries (observation_basis: rotating) once per day since 2026-12-24, and every 3 days from 2026-11-09 to 2026-12-23.",
   limits: "Each row is a single probe at one moment. It is not a measure of availability or uptime, and not a score.",
   dataset: "https://github.com/PetShopBros/lowdown-data",
 };
@@ -1114,19 +1114,51 @@ export function dailyFromRows(rows: ObsRow[]): Array<Record<string, unknown>> {
 }
 
 /** 관찰을 시작한 뒤 행이 없는 날. 그날 코호트 공백 기록이 있으면 그 사유, 없으면 no_observation. 오늘(UTC)은 넣지 않는다. */
-export function missingDays(observedDays: Set<string>, startDay: string, now: number, gaps: Map<string, string>, interval = 1): Array<{ day: string; reason: string }> {
-  // 순환 관찰(interval > 1): 예정일만 센다 — 가장 최근 관찰일과 간격이 맞는 날. 예정일이 아닌 날은 빠진 날이 아니다.
-  const latestObserved = [...observedDays].sort().at(-1);
-  const anchor = latestObserved ? Date.parse(`${latestObserved}T00:00:00Z`) : null;
-  const scheduled = (t: number) => interval <= 1 || anchor === null || Math.round((anchor - t) / DAY_MS) % interval === 0;
+/** 순환 관찰이 3일마다에서 매일로 바뀐 날(UTC). supabase target_status v5 의 daily_from 과 같은 값 — 간격을 다시 바꾸면 둘 다 고친다. */
+export const ROTATION_DAILY_FROM = "2026-12-24";
+
+/**
+ * 예정된 점검일인데 관찰이 없는 날. 예정일이 아닌 날은 빠진 날이 아니다.
+ * intervals: 관찰한 날 → 그날의 점검 간격(매일 1, 순환 N). 어떤 날이 예정일인지는 바로 앞 관찰일의 간격으로 정한다.
+ *   그 사이에 순환이 매일로 바뀐 날(ROTATION_DAILY_FROM)이 있으면 그날부터는 매일이 예정일이다.
+ *   첫 관찰일보다 앞은 첫 관찰일의 간격으로 거꾸로 센다.
+ * 숫자 하나를 주면 모든 날이 그 간격이다.
+ */
+export function missingDays(observedDays: Set<string>, startDay: string, now: number, gaps: Map<string, string>, intervals: number | ReadonlyMap<string, number> = 1): Array<{ day: string; reason: string }> {
+  const ivOf = (d: string): number => Math.max(1, typeof intervals === "number" ? intervals : (intervals.get(d) ?? 1));
+  const seen = [...observedDays].sort();
+  const first = seen[0];
   const out: Array<{ day: string; reason: string }> = [];
   const today = utcDay(now);
+  let prev: string | null = null; // t 이전의 가장 최근 관찰일
+  for (const d of seen) if (d < startDay) prev = d;
   for (let t = Date.parse(`${startDay}T00:00:00Z`); ; t += DAY_MS) {
     const d = utcDay(t);
     if (d >= today) break;
-    if (!observedDays.has(d) && scheduled(t)) out.push({ day: d, reason: gaps.get(d) ?? "no_observation" });
+    if (observedDays.has(d)) {
+      prev = d;
+      continue;
+    }
+    const anchor: string | null = prev ?? first ?? null;
+    const iv = anchor === null ? 1 : ivOf(anchor);
+    const scheduled =
+      iv === 1 || anchor === null
+      || (prev !== null && prev < ROTATION_DAILY_FROM && d >= ROTATION_DAILY_FROM)
+      || Math.abs(Math.round((t - Date.parse(`${anchor}T00:00:00Z`)) / DAY_MS)) % iv === 0;
+    if (scheduled) out.push({ day: d, reason: gaps.get(d) ?? "no_observation" });
   }
   return out.slice(-WINDOW_DAYS);
+}
+
+/** 관찰한 날 → 그날의 점검 간격. 그날 매일 줄(고정 표본·조회 대상)이 하나라도 있으면 1. */
+export function intervalsFromRows(rows: ReadonlyArray<{ observed_at?: unknown; source?: unknown; rotation_days?: unknown }>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const d = String(r.observed_at).slice(0, 10);
+    const iv = r.source === "scanner_rotating" && /^[1-7]$/.test(String(r.rotation_days ?? "")) ? Number(r.rotation_days) : 1;
+    out.set(d, Math.min(out.get(d) ?? iv, iv));
+  }
+  return out;
 }
 
 async function scannerHistory(supabase: any, targetId: string, registryRow: any | null, latestVersion: unknown, now: number, registryChanges: unknown = []): Promise<{ extra: Record<string, unknown>; since: string | null; payment: Record<string, unknown> | null }> {
@@ -1153,10 +1185,10 @@ async function scannerHistory(supabase: any, targetId: string, registryRow: any 
 
   const firstDay = typeof firstObservedAt === "string" ? firstObservedAt.slice(0, 10) : null;
   const windowStart = utcDay(now - WINDOW_DAYS * DAY_MS);
-  // 마지막 관찰이 순환 줄이면 그 간격의 예정일만 빠진 날로 센다
+  // 빠진 날은 그 무렵의 점검 간격으로 센다(순환 대상은 2026-12-23 까지 3일마다, 12-24 부터 매일)
   const lastRow = rows.length ? rows[rows.length - 1]! : null;
-  const rotDays = lastRow?.source === "scanner_rotating" && /^[1-7]$/.test(String(lastRow.rotation_days ?? "")) ? Number(lastRow.rotation_days) : 1;
-  const missing = firstDay ? missingDays(new Set(daily.map((d) => String(d.day))), firstDay > windowStart ? firstDay : windowStart, now, gapByDay, rotDays) : [];
+  const rotating = lastRow?.source === "scanner_rotating";
+  const missing = firstDay ? missingDays(new Set(daily.map((d) => String(d.day))), firstDay > windowStart ? firstDay : windowStart, now, gapByDay, intervalsFromRows(rows)) : [];
 
   // 최신 관찰의 도구 이름 목록 (0.4.0 부터). 최신 L2 행의 names_hash 로 찾는다.
   let tools: Record<string, unknown> | null = null;
@@ -1179,7 +1211,7 @@ async function scannerHistory(supabase: any, targetId: string, registryRow: any 
     extra: {
       in_sample: cohorts === null ? null : cohorts.length > 0,
       // 고정 코호트(fixed_cohort)는 매일 같은 대상을 본 표본. on_request 는 누군가 조회한 뒤부터 관찰하기 시작한 대상이라 표본이 아니다 — 추세를 표본 통계와 합쳐 읽지 말 것
-      observation_basis: cohorts === null ? null : cohorts.length > 0 ? "fixed_cohort" : rows.length === 0 ? null : rotDays > 1 ? "rotating" : "on_request",
+      observation_basis: cohorts === null ? null : cohorts.length > 0 ? "fixed_cohort" : rows.length === 0 ? null : rotating ? "rotating" : "on_request",
       ...(cohorts ? { cohorts } : {}),
       first_observed_at: firstObservedAt,
       definition_changes: await attachNewFlags(supabase, definitionChanges(rows)),
@@ -1702,7 +1734,7 @@ const STATUS_COLUMNS =
   "streak_days,streak_start_day,streak_break,observed_days_30d,answered_days_30d,auth_required_days_30d," +
   "no_response_days_30d,mixed_days_30d,definition_id,definition_version,computed_at";
 /** target_status v2 (2026-11-06) 열. SQL 적용 전이면 v1 열로 다시 읽는다(503 이 되지 않게). */
-const STATUS_COLUMNS_V2 = `${STATUS_COLUMNS},check_interval_days,scheduled_checks_30d`;
+const STATUS_COLUMNS_V2 = `${STATUS_COLUMNS},check_interval_days,scheduled_checks_30d,first_day_30d`;
 const REMOTE_STATES = ["answered", "auth_required", "payment_required", "list_failed", "no_response", "invalid_response"] as const;
 const STATUS_STATES = new Set<string>([...REMOTE_STATES, "mixed"]);
 const STATUS_BREAKS = new Set(["state_change", "not_observed", "no_earlier_observation", "window_start"]);
@@ -1746,6 +1778,8 @@ async function attachStatus(supabase: any, ev: Evidence, targetId: string, now: 
   }
 }
 
+const INTERVAL_NOTE = `checked every 3 days until 2026-12-23, daily since ${ROTATION_DAILY_FROM}`;
+
 /** 요약 행 → status 블록과 첫 문장. 값이 하나라도 형식에 맞지 않으면 null (말하지 않는다). */
 export function shapeStatus(row: Record<string, unknown>, now: number): { block: Record<string, unknown>; lead: string } | null {
   const state = typeof row.latest_state === "string" && STATUS_STATES.has(row.latest_state) ? row.latest_state : null;
@@ -1778,6 +1812,11 @@ export function shapeStatus(row: Record<string, unknown>, now: number): { block:
   const scheduled = statusCount(row.scheduled_checks_30d);
   const stale = daysSince > (iv === 1 ? STATUS_STALE_DAYS : iv + 1);
   const version = statusCount(row.definition_version);
+  // 지금은 매일이지만 창 안에 3일 간격이던 기간이 있는 순환 대상. 이때는 "daily check"라고 하지 않고 간격이 바뀐 날을 밝힌다
+  const firstDay = isoDay(row.first_day_30d) ?? since;
+  const switched = iv === 1 && row.latest_observation_basis === "rotating" && firstDay < ROTATION_DAILY_FROM;
+  // 예정 점검 수·끊긴 이유가 바뀐 간격을 반영하는 것은 v5 부터. 그 전 값이면 말하지 않는다
+  const scheduleKnown = !switched || (version !== null && version >= 5);
   const computedAt = typeof row.computed_at === "string" && !Number.isNaN(Date.parse(row.computed_at)) ? new Date(row.computed_at).toISOString() : null;
 
   const block: Record<string, unknown> = {
@@ -1788,8 +1827,9 @@ export function shapeStatus(row: Record<string, unknown>, now: number): { block:
     consecutive_days: n,
     consecutive_since: since,
     consecutive_break: brk,
-    checks_30d: scheduled !== null && scheduled >= observed ? { ...days, scheduled } : days,
+    checks_30d: scheduleKnown && scheduled !== null && scheduled >= observed ? { ...days, scheduled } : days,
     check_interval_days: iv,
+    ...(switched ? { check_interval_note: INTERVAL_NOTE } : {}),
     remote_states: remoteStates,
     tool_count: state === "answered" ? tools : null,
     observation_basis: row.latest_observation_basis === "fixed_cohort" ? "fixed_cohort" : row.latest_observation_basis === "rotating" ? "rotating" : "on_request",
@@ -1800,9 +1840,10 @@ export function shapeStatus(row: Record<string, unknown>, now: number): { block:
 
   let lead: string;
   // 매일 관찰이면 "daily check", 순환 관찰이면 "check" + 간격을 밝힌다
-  const ck = iv === 1 ? "daily check" : "check";
-  const cks = iv === 1 ? "daily checks" : "checks";
-  const every = iv === 1 ? "" : ` (Lowdown checks this server every ${iv} days)`;
+  const daily = iv === 1 && !switched;
+  const ck = daily ? "daily check" : "check";
+  const cks = daily ? "daily checks" : "checks";
+  const every = daily ? "" : switched ? ` (${INTERVAL_NOTE})` : ` (Lowdown checks this server every ${iv} days)`;
   if (stale) {
     lead = `No Lowdown ${ck} since ${latest} (${daysSince} days ago), so no current connectivity is stated.`;
   } else if (state === "mixed") {
@@ -1830,9 +1871,9 @@ export function shapeStatus(row: Record<string, unknown>, now: number): { block:
     if (state === "payment_required") lead += " Lowdown checks without paying, so no tools were listed.";
     if (state === "no_response") lead += " Checked from one network location.";
     const sameDays = state === "answered" ? days.answered : state === "auth_required" ? days.auth_required : state === "no_response" ? days.no_response : null;
-    if (!all && sameDays !== null) lead += ` ${sameDays} of ${observed} ${iv === 1 ? "observed days in the last 30" : "checks in the last 30 days"} had this result.`;
-    if (iv > 1 && scheduled !== null && scheduled > observed) lead += ` ${scheduled - observed} of ${scheduled} scheduled checks have no record.`;
-    if (brk === "not_observed") lead += iv === 1 ? ` The day before ${since} has no check.` : ` The scheduled check before ${since} has no record.`;
+    if (!all && sameDays !== null) lead += ` ${sameDays} of ${observed} ${daily ? "observed days in the last 30" : "checks in the last 30 days"} had this result.`;
+    if (!daily && scheduleKnown && scheduled !== null && scheduled > observed) lead += ` ${scheduled - observed} of ${scheduled} scheduled checks have no record.`;
+    if (brk === "not_observed" && scheduleKnown) lead += daily ? ` The day before ${since} has no check.` : ` The scheduled check before ${since} has no record.`;
   }
   return { block, lead };
 }
@@ -1875,7 +1916,9 @@ function evidenceHead(ev: Evidence | null, lookup: ScannerLookup | null, interac
   else if (reg) parts.push("no MCP Registry record found");
   if (lookup?.summary) {
     const ivMsg = Number((ev?.status as any)?.check_interval_days) > 1 ? `every ${(ev?.status as any).check_interval_days} days` : "daily";
-    parts.push(ev?.scannerSince ? `observed ${ivMsg} by Lowdown Scanner since ${String(ev.scannerSince).slice(0, 10)}` : "observed by Lowdown Scanner");
+    // 간격이 바뀐 적 있는 대상은 첫 문장이 간격을 말하므로 여기서는 "daily since <첫 관찰일>"이라고 하지 않는다
+    const ivText = (ev?.status as any)?.check_interval_note ? "" : `${ivMsg} `;
+    parts.push(ev?.scannerSince ? `observed ${ivText}by Lowdown Scanner since ${String(ev.scannerSince).slice(0, 10)}` : "observed by Lowdown Scanner");
     const dc = ev?.scannerExtra?.definition_changes as Record<string, unknown> | undefined;
     if (dc?.pattern === "changed") parts.push(`tool definitions last changed on ${dc.last_change} after ${dc.stable_days_before_last_change} days without change`);
     else if (dc?.pattern === "changes_on_most_days") parts.push(`tool definitions change on most observed days (${dc.change_days} of ${dc.compared_days})`);

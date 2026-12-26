@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
   accumulate,
+  basisLabels,
   buildMonthly,
   coverage,
   countRows,
@@ -431,4 +432,10 @@ describe('2절 402 분류 (2026-12-01)', () => {
     assert.ok(md.indexOf('### What the HTTP 402') < md.indexOf('## 3. MCP Registry'));
     assert.doesNotMatch(md, /mcp:p1/);
   });
+});
+
+test('순환 이름표: 그 달에 실제로 쓴 간격', () => {
+  assert.equal(basisLabels(parseMonth('2026-11')).rotating, 'Rotating (every 3 days)');
+  assert.equal(basisLabels(parseMonth('2026-12')).rotating, 'Rotating (every 3 days, daily from 2026-12-24)');
+  assert.equal(basisLabels(parseMonth('2027-01')).rotating, 'Rotating (daily)');
 });

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (2026-12-26, records of servers whose check interval changed)
+- Servers outside the fixed sample were checked every 3 days until 2026-12-23 and have been checked daily since 2026-12-24. After the change, the record applied the daily interval to the whole 30-day window: days that were never scheduled appeared as missing checks, `checks_30d.scheduled` was too high, consecutive runs ended early, and `scanner.observation_basis` said `on_request`. Each day is now judged by the interval in effect at the time (`target_status` version 5). The observations themselves are unchanged, and so are the values for the fixed sample.
+- `status.check_interval_note` states the change for these servers, and the first sentence no longer calls the earlier checks daily.
+- The monthly report states both intervals.
+- Looked-up servers (`on_request`) now have their tool names recorded. Their pages showed a tool count next to "No tool list is recorded". Reported by a server operator on 2026-12-24.
+- The list of declared addresses outside the Registry is prepared once a day. Reading it had started to exceed the API time limit; the 2026-12-25 run observed none of them.
+
 ### Changed (2026-12-26, scanner 0.6.5: order of the daily check)
 - The daily check now starts with the fixed sample, looked-up servers and declared addresses, then the remaining Registry servers. Of 32 parallel requests (16 before), 8 stay with the hosts that have the most servers left. There is still never more than one request at a time to a host. New requests stop 100 minutes after the run begins (80 before).
 - Why: on 2026-12-24, the first day every server was due, the run reached its time limit with 21,491 of 75,416 targets not checked. 956 servers of the fixed sample had no observation that day (206 the day before). Counts for 2026-12-24 are not directly comparable with other days; a server without a check is not counted as a failure.
