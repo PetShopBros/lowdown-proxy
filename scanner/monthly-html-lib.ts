@@ -2,8 +2,11 @@
 // lowdown-pages 는 docs/.nojekyll 이라 md 를 웹 페이지로 바꾸지 않는다 → 게시용 HTML 을 직접 만든다.
 // 외부 패키지 없이, renderMonthly()가 쓰는 문법과 사람이 채우는 해설 문단만 다룬다:
 //   # ## ### 제목, > 인용, - 목록, | 표 |, _기울임 한 줄_, `코드`, **굵게**, [글](주소), 맨 http(s) 주소, 빈 줄로 나뉜 문단.
+//   <!-- chart:mcp-index 날=값 … --> 은 그래프(SVG)로 그린다(2026-12-28).
 //   <!-- ... --> 주석(해설 자리 TODO)은 HTML 주석으로 남긴다(화면에 안 보임). 그 밖의 HTML 은 모두 이스케이프.
 // 사용: node scanner/monthly-html.ts <MONTHLY-YYYY-MM.md> <out.html>
+
+import { indexChartSvg, parseChartComment } from './mcp-index-lib.ts';
 
 export const REPORTS_BASE = 'https://petshopbros.github.io/lowdown-pages/reports';
 
@@ -55,6 +58,11 @@ export function mdToHtml(md: string): string {
     const comment = /^<!--([\s\S]*?)-->$/.exec(t);
     if (comment) {
       flush();
+      const chart = parseChartComment(comment[1]!);
+      if (chart) {
+        out.push(indexChartSvg(chart));
+        continue;
+      }
       out.push(`<!--${comment[1]!.replace(/--/g, '- -')}-->`);
       continue;
     }

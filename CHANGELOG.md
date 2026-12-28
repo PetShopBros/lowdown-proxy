@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (2026-12-28, Lowdown MCP Index)
+- The monthly report opens with the Lowdown MCP Index: how many MCP Registry servers answered `tools/list` without credentials, with 2026-11-13 as 100. Next to it, not mixed into it: new Registry entries in 7 days and the share of the fixed sample whose tool definitions changed from one day to the next. No server is scored or ranked. Days when the check did not finish get no value. Definition `lowdown-mcp-index/1` in `scanner/mcp-index-lib.ts`.
+
 ### Fixed (2026-12-28)
 - The backup run of the daily check asks more reliably whether the day is already done. On 2026-12-26 it ran the whole check a second time, so servers received two checks that day and the day's file holds two runs (`scan_run_id` tells them apart). It now looks for a single row instead of counting all of them, and asks up to four times.
 - `scanner.definition_changes.changed_on` lists every day tool definitions changed. `events` holds only the five most recent changes, and the 30-day chart had used it, so older changes were missing from the chart.

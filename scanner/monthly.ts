@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_COHORT_VERSION, fetchCohort } from './lib.ts';
 import { renderMonthlyHtml } from './monthly-html-lib.ts';
+import { buildIndex, newIndexState, trackIndex } from './mcp-index-lib.ts';
 import { accumulate, buildMonthly, DEFAULT_TREND_FROM, fetchCounts, fetchRegistryDecls, newState, parseMonth, renderMonthly, streamObservations } from './monthly-lib.ts';
 import { classifyAll, fetchPurposeInput, summarizePurposes } from './purpose-lib.ts';
 import { PURPOSE_RULES } from './purpose-words.ts';
@@ -40,10 +41,12 @@ async function main(): Promise<void> {
   const registryRows = await fetchRegistryRows(cfg);
   const surv = newSurvival(registryRows, range.startDay, range.endDay);
   if (surv.from < trendFrom) fail(`--trend-from 은 ${surv.from} 이전이어야 합니다(새 서버 추적 구간): ${trendFrom}`);
+  const index = newIndexState();
   let pages = 0;
   const rows = await streamObservations(cfg, `${trendFrom}T00:00:00.000Z`, range.end, (page) => {
     accumulate(state, page, range, trendIds);
     trackSurvival(surv, page);
+    trackIndex(index, page);
     if (++pages % 50 === 0) console.log(`  ${pages} pages, ${state.targets.size} servers so far`);
   });
   const registry = await fetchRegistryDecls(cfg);
@@ -58,7 +61,7 @@ async function main(): Promise<void> {
     },
     range.startDay, range.endDay,
   );
-  const data = buildMonthly(state, registry, counts, range, { version: DEFAULT_COHORT_VERSION, size: cohortIds.length, from: trendFrom }, new Date(), buildStructure(registryRows, surv, range.startDay, range.endDay), purposes);
+  const data = buildMonthly(state, registry, counts, range, { version: DEFAULT_COHORT_VERSION, size: cohortIds.length, from: trendFrom }, new Date(), buildStructure(registryRows, surv, range.startDay, range.endDay), purposes, buildIndex(index, registryRows, range.endDay));
 
   mkdirSync(outDir, { recursive: true });
   const md = renderMonthly(data);

@@ -12,6 +12,7 @@
 import { capHost, supabaseHeaders, type SupabaseConfig } from './lib.ts';
 import { MIN_CHECKED_FOR_SHARE, PURPOSES, type Purpose, type PurposeCount, type PurposeSummary } from './purpose-lib.ts';
 import { fetchRetry } from './rest-retry.ts';
+import { indexSection, INDEX_BASE_DAY, type IndexSummary } from './mcp-index-lib.ts';
 import { FIRST_WINDOW_DAYS, LATER_FROM_DAYS, LATER_TO_DAYS, type StructureSummary } from './structure-lib.ts';
 
 export const MONTHLY_SOURCES = ['scanner', 'scanner_rotating', 'scanner_requested'] as const;
@@ -35,7 +36,9 @@ export const MONTH_COLUMNS =
   'remote_url:metadata->>remote_url,tool_set_hash:metadata->>tool_set_hash,tool_count:metadata->>tool_count,server_version:metadata->>server_version,' +
   // 402 응답을 읽은 결과(metadata.payment, Scanner 0.6.0 = 2026-11-12 부터). 12월 보고서부터 2절에 분류해 싣는다(2026-12-01).
   'payment_cause:metadata->payment->>cause,payment_protocol:metadata->payment->>protocol,payment_platform:metadata->payment->>platform,' +
-  'payment_nonstandard:metadata->payment->>nonstandard,payment_stage:metadata->payment->>stage';
+  'payment_nonstandard:metadata->payment->>nonstandard,payment_stage:metadata->payment->>stage,' +
+  // Lowdown MCP Index: 같은 날 다시 물어 응답한 것도 응답으로 센다(서버 페이지와 같음)
+  'retry_level:metadata->retry->>reached_level';
 
 export interface MonthRow {
   id: number;
@@ -54,6 +57,7 @@ export interface MonthRow {
   payment_platform?: string | null;
   payment_nonstandard?: string | null;
   payment_stage?: string | null;
+  retry_level?: string | null;
 }
 
 export interface MonthRange {
@@ -568,6 +572,8 @@ export interface MonthlyData {
   structure: StructureSummary | null;
   /** 3절 서버 용도 (2026-12-22). 없으면 그 소절을 싣지 않는다. */
   purposes: PurposeSummary | null;
+  /** 맨 앞 Lowdown MCP Index (2026-12-28). 없으면 그 절을 싣지 않는다. */
+  index: IndexSummary | null;
   sections: Record<string, { basis: string; reproducible: boolean }>;
 }
 
@@ -625,6 +631,10 @@ export const SECTIONS: MonthlyData['sections'] = {
       'Days with a check record per server in the month (a blocked_url row counts as a check record). Fixed sample: median days per server against the days in the month so far. Rotating: servers with at least two check days on or after 2026-11-11 (the first full rotation), and how many of them had more than 4 days between two check days; separately, rotating servers whose last check is more than 4 days before the reference day (the first day of the next month, or the run day for a draft) and that the Registry still lists as active with a remote (the Scanner checks active, latest entries only, so deprecated servers are expected to stop). After 4 days a rotating server\'s record is shown as not current.',
     reproducible: true,
   },
+  index: {
+    basis: `Lowdown MCP Index (scanner/mcp-index-lib.ts): servers whose latest check within 3 days reached level 2, a same-day retry included; ${INDEX_BASE_DAY} = 100. New entries: registry_state entries first recorded in the 7 days. Changed per day: metadata.tool_set_hash of the fixed sample against the day before, pooled over 7 days.`,
+    reproducible: true,
+  },
   private: {
     basis: 'Radar rules (scanner/RADAR.md) recorded in the month; stdio sandbox state since the first runs on 2026-10-23 (sandbox/README.md). Totals here; per-record data in the public `radar` and `stdio_sandbox` datasets.',
     reproducible: true,
@@ -640,6 +650,7 @@ export function buildMonthly(
   now: Date,
   structure: StructureSummary | null = null,
   purposes: PurposeSummary | null = null,
+  index: IndexSummary | null = null,
 ): MonthlyData {
   return {
     month: range.label,
@@ -658,6 +669,7 @@ export function buildMonthly(
     counts,
     structure,
     purposes,
+    index,
     sections: SECTIONS,
   };
 }
@@ -851,6 +863,7 @@ export function renderMonthly(d: MonthlyData): string {
     '',
     d.partial ? `> DRAFT: generated ${d.generated_at} before the month closed. Numbers will change.` : `> Generated ${d.generated_at} from the database. Period: ${d.period.start} to ${d.period.end} (UTC, end excluded).`,
     '',
+    ...(d.index ? indexSection(d.index) : []),
     '## 1. At a glance',
     '',
     TODO,
