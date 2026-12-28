@@ -103,6 +103,18 @@ describe('상태 첫 문장·블록: 순환 관찰', async () => {
     assert.match(r.lead, /1 of 13 scheduled checks have no record\. The scheduled check before 2026-12-25 has no record\.$/);
   });
 
+  test('순환으로 보다가 조회돼 매일이 된 대상도 daily checks 라고 하지 않는다', () => {
+    const r = rep.shapeStatus(switched({ latest_observation_basis: 'on_request' }), NOW2)!;
+    assert.match(r.lead, /on all 12 checks recorded .* \(checked every 3 days for part of the time before 2026-12-24, daily now\); 22 tools listed\.$/);
+    assert.equal(r.block.observation_basis, 'on_request');
+    assert.match(r.block.check_interval_note, /every 3 days for part of the time/);
+    // 처음부터 매일 본 조회 대상(예정 = 날짜 수)과 고정 표본은 그대로
+    const always = rep.shapeStatus(switched({ latest_observation_basis: 'on_request', streak_days: 30, observed_days_30d: 30, answered_days_30d: 30, scheduled_checks_30d: 30 }), NOW2)!;
+    assert.match(always.lead, /on all 30 daily checks/);
+    assert.equal(always.block.check_interval_note, undefined);
+    assert.equal(rep.shapeStatus(switched({ latest_observation_basis: 'fixed_cohort' }), NOW2)!.block.check_interval_note, undefined);
+  });
+
   test('12/24 이후 처음 본 순환 대상은 그냥 매일', () => {
     const r = rep.shapeStatus(switched({ streak_days: 2, observed_days_30d: 2, answered_days_30d: 2, streak_start_day: '2026-12-24', first_day_30d: '2026-12-24', scheduled_checks_30d: 2 }), NOW2)!;
     assert.match(r.lead, /on all 2 daily checks/);

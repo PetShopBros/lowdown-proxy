@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (2026-12-28)
+- The backup run of the daily check asks more reliably whether the day is already done. On 2026-12-26 it ran the whole check a second time, so servers received two checks that day and the day's file holds two runs (`scan_run_id` tells them apart). It now looks for a single row instead of counting all of them, and asks up to four times.
+- `scanner.definition_changes.changed_on` lists every day tool definitions changed. `events` holds only the five most recent changes, and the 30-day chart had used it, so older changes were missing from the chart.
+- Servers that were checked every 3 days before someone looked them up are no longer described as checked daily for the whole period.
+
+### Changed (2026-12-28)
+- Every MCP Registry server whose remote can be checked is now checked daily; README, llms.txt, the dataset card and the lookup skill say so. In `/api/find`, `state` matches servers checked in the last 2 days (servers outside the fixed sample had 4).
+
 ### Added (2026-12-26, a 30-day chart for each server)
 - Server pages show the last 30 days as a chart: the number of tools listed, the result of each check, and the days tool definitions changed. Days that were not scheduled, scheduled days without a record and checks without a usable answer are drawn differently. It uses the values already in the record; there is no score and no availability percentage.
 - `GET /servers/{namespace}/{name}/chart.svg` returns the same chart as an image for a README. It is redrawn from the daily record and cached for up to a day. A server without a record gets an image that says so.

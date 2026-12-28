@@ -945,6 +945,8 @@ export function definitionChanges(rows: ObsRow[]): Record<string, unknown> {
     change_days: changes.length,
     first_compared_day: days[0] ?? null,
     last_change: lastChange,
+    // events 는 최근 5건뿐이라, 바뀐 날 전체는 여기에(그래프가 쓴다)
+    changed_on: changes,
     days_since_last_change: lastChange && lastObserved ? dayDiff(lastObserved, lastChange) : null,
     stable_days_before_last_change: lastChange ? dayDiff(lastChange, prevChange ?? days[0]!) : null,
     events: events.sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, MAX_EVENTS),
@@ -1779,6 +1781,8 @@ async function attachStatus(supabase: any, ev: Evidence, targetId: string, now: 
 }
 
 const INTERVAL_NOTE = `checked every 3 days until 2026-12-23, daily since ${ROTATION_DAILY_FROM}`;
+// 순환으로 보다가 조회돼 매일로 바뀐 대상. 바뀐 날은 대상마다 달라 날짜 하나로 말하지 않는다
+const INTERVAL_NOTE_LOOKED_UP = `checked every 3 days for part of the time before ${ROTATION_DAILY_FROM}, daily now`;
 
 /** 요약 행 → status 블록과 첫 문장. 값이 하나라도 형식에 맞지 않으면 null (말하지 않는다). */
 export function shapeStatus(row: Record<string, unknown>, now: number): { block: Record<string, unknown>; lead: string } | null {
@@ -1814,7 +1818,14 @@ export function shapeStatus(row: Record<string, unknown>, now: number): { block:
   const version = statusCount(row.definition_version);
   // 지금은 매일이지만 창 안에 3일 간격이던 기간이 있는 순환 대상. 이때는 "daily check"라고 하지 않고 간격이 바뀐 날을 밝힌다
   const firstDay = isoDay(row.first_day_30d) ?? since;
-  const switched = iv === 1 && row.latest_observation_basis === "rotating" && firstDay < ROTATION_DAILY_FROM;
+  const wasRotating = iv === 1 && row.latest_observation_basis === "rotating" && firstDay < ROTATION_DAILY_FROM;
+  // 지금은 조회 대상(on_request)이라도 창 안에 순환으로 보던 때가 있으면 예정 점검 수가 날짜 수보다 적다(v5 부터 셈이 맞는다)
+  const spanDays = Math.round((Date.parse(latest) - Date.parse(firstDay)) / DAY_MS) + 1;
+  const lookedUpLater =
+    iv === 1 && row.latest_observation_basis === "on_request" && firstDay < ROTATION_DAILY_FROM &&
+    version !== null && version >= 5 && scheduled !== null && scheduled >= observed && scheduled < spanDays;
+  const switched = wasRotating || lookedUpLater;
+  const intervalNote = lookedUpLater ? INTERVAL_NOTE_LOOKED_UP : INTERVAL_NOTE;
   // 예정 점검 수·끊긴 이유가 바뀐 간격을 반영하는 것은 v5 부터. 그 전 값이면 말하지 않는다
   const scheduleKnown = !switched || (version !== null && version >= 5);
   const computedAt = typeof row.computed_at === "string" && !Number.isNaN(Date.parse(row.computed_at)) ? new Date(row.computed_at).toISOString() : null;
@@ -1829,7 +1840,7 @@ export function shapeStatus(row: Record<string, unknown>, now: number): { block:
     consecutive_break: brk,
     checks_30d: scheduleKnown && scheduled !== null && scheduled >= observed ? { ...days, scheduled } : days,
     check_interval_days: iv,
-    ...(switched ? { check_interval_note: INTERVAL_NOTE } : {}),
+    ...(switched ? { check_interval_note: intervalNote } : {}),
     remote_states: remoteStates,
     tool_count: state === "answered" ? tools : null,
     observation_basis: row.latest_observation_basis === "fixed_cohort" ? "fixed_cohort" : row.latest_observation_basis === "rotating" ? "rotating" : "on_request",
@@ -1843,7 +1854,7 @@ export function shapeStatus(row: Record<string, unknown>, now: number): { block:
   const daily = iv === 1 && !switched;
   const ck = daily ? "daily check" : "check";
   const cks = daily ? "daily checks" : "checks";
-  const every = daily ? "" : switched ? ` (${INTERVAL_NOTE})` : ` (Lowdown checks this server every ${iv} days)`;
+  const every = daily ? "" : switched ? ` (${intervalNote})` : ` (Lowdown checks this server every ${iv} days)`;
   if (stale) {
     lead = `No Lowdown ${ck} since ${latest} (${daysSince} days ago), so no current connectivity is stated.`;
   } else if (state === "mixed") {

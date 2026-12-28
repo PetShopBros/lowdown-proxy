@@ -425,10 +425,17 @@ export function chartData(j: Record<string, any> | null): ChartData | null {
   if (byDay.size === 0) return null;
   const to = [...byDay.keys()].sort().at(-1)!;
   const missing = new Set((Array.isArray(sc?.missing_days) ? sc!.missing_days : []).map((m: any) => day(m?.day)).filter(Boolean));
-  const changed = new Set(
-    (Array.isArray(objOf(sc?.definition_changes)?.events) ? sc!.definition_changes.events : [])
-      .filter((e: any) => Array.isArray(e?.kinds) && e.kinds.some((k: unknown) => k === "schema_changed" || k === "description_changed" || k === "tool_names_changed"))
-      .map((e: any) => day(e.day)),
+  // 바뀐 날 전체는 changed_on(2026-12-28). 그 전에 만든 카드에는 없어 최근 5건(events)과 날짜별 tools_changed 를 합친다
+  const dc = objOf(sc?.definition_changes);
+  const changed = new Set<string | null>(
+    Array.isArray(dc?.changed_on)
+      ? dc!.changed_on.map((x: unknown) => day(x))
+      : [
+          ...(Array.isArray(dc?.events) ? dc!.events : [])
+            .filter((e: any) => Array.isArray(e?.kinds) && e.kinds.some((k: unknown) => k === "schema_changed" || k === "description_changed" || k === "tool_names_changed"))
+            .map((e: any) => day(e.day)),
+          ...[...byDay].filter(([, d]) => d.tools_changed === true).map(([k]) => k),
+        ],
   );
   const cells: ChartData["cells"] = [];
   for (let i = CHART_DAYS - 1; i >= 0; i--) {

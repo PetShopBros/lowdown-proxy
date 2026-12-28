@@ -1425,23 +1425,38 @@ export function utcDayStart(now: Date): string {
   return `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 }
 
-/** since 이후 Scanner 관찰 행 수. Content-Range(예: "0-0/1996", "*\/0")의 총계를 읽는다. 실패는 throw. */
-export async function countObservationsSince(cfg: SupabaseConfig, sinceIso: string, deps: { fetchImpl?: typeof fetch } = {}): Promise<number> {
+/** sinceIso 이후 고정 표본(source=scanner) 관찰이 atLeast 행 이상 있는지. 개수를 세지 않고 atLeast 번째 행이 있는지만 본다.
+ *  2026-12-26: 전체를 세는 조회(count=exact)를 한 번만 하던 방식에서, 예비 실행이 건너뛰지 않고 같은 날 전체를 다시 돌았다.
+ *  실패하면 waitsMs 만큼 쉬고 다시 묻는다. 끝내 실패하면 throw. */
+export async function hasObservationsSince(
+  cfg: SupabaseConfig,
+  sinceIso: string,
+  atLeast: number,
+  deps: { fetchImpl?: typeof fetch; waitsMs?: readonly number[] } = {},
+): Promise<boolean> {
   const f = deps.fetchImpl ?? fetch;
-  const qs = new URLSearchParams({ select: 'id', source: 'eq.scanner', observed_at: `gte.${sinceIso}`, limit: '1' });
-  let res: Response;
-  try {
-    res = await f(`${cfg.url.replace(/\/+$/, '')}/rest/v1/scanner_observations?${qs.toString()}`, {
-      headers: supabaseHeaders(cfg.key, { Accept: 'application/json', Prefer: 'count=exact' }),
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new Error('observation count failed: network');
+  const waits = deps.waitsMs ?? [5_000, 20_000, 60_000];
+  const qs = new URLSearchParams({
+    select: 'id', source: 'eq.scanner', observed_at: `gte.${sinceIso}`, order: 'observed_at.asc', offset: String(Math.max(1, atLeast) - 1), limit: '1',
+  });
+  let last = '';
+  for (let i = 0; i <= waits.length; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, waits[i - 1]));
+    try {
+      const res = await f(`${cfg.url.replace(/\/+$/, '')}/rest/v1/scanner_observations?${qs.toString()}`, {
+        headers: supabaseHeaders(cfg.key, { Accept: 'application/json' }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.ok) {
+        const rows: unknown = await res.json();
+        if (Array.isArray(rows)) return rows.length > 0;
+        last = 'unexpected body';
+      } else last = `HTTP ${res.status}`;
+    } catch {
+      last = 'network';
+    }
   }
-  if (!res.ok) throw new Error(`observation count failed: HTTP ${res.status}`);
-  const total = /\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '')?.[1];
-  if (total === undefined) throw new Error('observation count failed: no content-range total');
-  return Number.parseInt(total, 10);
+  throw new Error(`observation check failed after ${waits.length + 1} tries: ${last}`);
 }
 
 // ─────────────────────────────────────────────

@@ -18,8 +18,9 @@ const BULK_DATA_LINK = '<https://github.com/PetShopBros/lowdown-data>; rel="rela
 const DAY_MS = 86_400_000;
 /** 마지막 점검이 이보다 오래되면 상태 조건에 넣지 않는다 (조회 API 의 STATUS_STALE_DAYS 와 같은 값) */
 export const STALE_DAYS = 2;
-/** 순환 관찰(observation_basis = rotating) 대상의 오래됨 기준: 점검 간격(ROTATION_DAYS, 기본 운용 3) + 1일. 간격을 바꾸면 같이 바꾼다. */
-export const ROTATING_STALE_DAYS = 4;
+/** 순환 관찰(observation_basis = rotating) 대상의 오래됨 기준: 점검 간격(ROTATION_DAYS) + 1일. 간격을 바꾸면 같이 바꾼다.
+ *  2026-12-24 부터 매일 점검이라 4 → 2 */
+export const ROTATING_STALE_DAYS = 2;
 export const MAX_LIMIT = 50;
 export const MAX_OFFSET = 2000;
 
@@ -167,7 +168,7 @@ const daysBefore = (now: number, n: number): string => utcDay(Date.parse(utcDay(
 const PARAMETERS = {
   q: "part of the Registry name (2-100 characters)",
   does: "what the server does: 1-3 words (e.g. 'postgres', 'github issue'); each word must appear in the Registry name or in a tool name from the latest observed tool list. Tool descriptions are not searched",
-  state: `latest check result: ${STATES.join(", ")} (only servers checked in the last ${STALE_DAYS} days, or ${ROTATING_STALE_DAYS} days for servers checked in rotation)`,
+  state: `latest check result: ${STATES.join(", ")} (only servers checked in the last ${STALE_DAYS} days)`,
   no_auth: "1 = same as state=answered (answered tools/list with no credentials)",
   answered_days: "minimum daily checks in the last 30 days that answered tools/list (1-30)",
   stable_days: "current tool list first observed at least this many days ago (1-3650); tool lists are recorded from 2026-10-20, so a longer period returns nothing yet",

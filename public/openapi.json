@@ -990,6 +990,14 @@
                               ],
                               "format": "date"
                             },
+                            "changed_on": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "description": "Every day counted in change_days, oldest first. events lists only the most recent changes."
+                            },
                             "days_since_last_change": {
                               "type": [
                                 "integer",
@@ -1672,7 +1680,7 @@
                 "mixed"
               ]
             },
-            "description": "Latest check result. Only servers checked in the last 2 days match (4 days for servers checked in rotation, observation_basis rotating)."
+            "description": "Latest check result. Only servers checked in the last 2 days match."
           },
           {
             "name": "no_auth",

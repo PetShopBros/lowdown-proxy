@@ -12,7 +12,7 @@ import {
   canonicalJson,
   capHost,
   classifyNetworkError,
-  countObservationsSince,
+  hasObservationsSince,
   createDurableInserter,
   csvEscape,
   extendCohort,
@@ -710,31 +710,34 @@ describe('insertCohortGaps', () => {
   });
 });
 
-describe('예비 실행: 오늘 관찰 수', () => {
+describe('hasObservationsSince (예비 실행 건너뛰기)', () => {
   test('utcDayStart: UTC 기준 자정 (KST 이른 아침도 전날 UTC)', () => {
     assert.equal(utcDayStart(new Date('2026-10-12T01:17:00Z')), '2026-10-12T00:00:00.000Z');
     assert.equal(utcDayStart(new Date('2026-10-11T23:59:59Z')), '2026-10-11T00:00:00.000Z');
   });
-  test('Content-Range 총계를 읽고, 필터·헤더를 보낸다', async () => {
+  test('N번째 행만 묻고, 있으면 true, 없으면 false. 개수를 세지 않는다', async () => {
     const calls: Array<{ url: string; headers: Record<string, string> }> = [];
-    const f = (async (u: string, init: RequestInit) => {
-      calls.push({ url: u, headers: init.headers as Record<string, string> });
-      return new Response('[]', { status: 200, headers: { 'Content-Range': '0-0/1996' } });
-    }) as unknown as typeof fetch;
-    assert.equal(await countObservationsSince(CFG, '2026-10-12T00:00:00.000Z', { fetchImpl: f }), 1996);
+    const f = (async (url: string, init: any) => { calls.push({ url: String(url), headers: init.headers }); return new Response('[{"id":1}]', { status: 200 }); }) as unknown as typeof fetch;
+    assert.equal(await hasObservationsSince(CFG, '2026-10-12T00:00:00.000Z', 1000, { fetchImpl: f }), true);
     const u = new URL(calls[0]!.url);
     assert.equal(u.pathname, '/rest/v1/scanner_observations');
     assert.equal(u.searchParams.get('source'), 'eq.scanner');
     assert.equal(u.searchParams.get('observed_at'), 'gte.2026-10-12T00:00:00.000Z');
-    assert.equal(calls[0]!.headers.Prefer, 'count=exact');
+    assert.equal(u.searchParams.get('offset'), '999');
+    assert.equal(u.searchParams.get('limit'), '1');
+    assert.equal(calls[0]!.headers.Prefer, undefined);
+    const none = (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch;
+    assert.equal(await hasObservationsSince(CFG, 'x', 1000, { fetchImpl: none }), false);
   });
-  test('0행(*/0)은 0, 오류·총계 없음은 throw', async () => {
-    const empty = (async () => new Response('[]', { status: 200, headers: { 'Content-Range': '*/0' } })) as unknown as typeof fetch;
-    assert.equal(await countObservationsSince(CFG, 'x', { fetchImpl: empty }), 0);
-    const bad = (async () => new Response('x', { status: 500 })) as unknown as typeof fetch;
-    await assert.rejects(countObservationsSince(CFG, 'x', { fetchImpl: bad }), /HTTP 500/);
-    const noRange = (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch;
-    await assert.rejects(countObservationsSince(CFG, 'x', { fetchImpl: noRange }), /content-range/);
+  test('실패하면 다시 묻고, 끝까지 실패하면 throw', async () => {
+    let n = 0;
+    const flaky = (async () => { n++; if (n === 1) throw new Error('x'); return n < 3 ? new Response('x', { status: 500 }) : new Response('[{"id":1}]', { status: 200 }); }) as unknown as typeof fetch;
+    assert.equal(await hasObservationsSince(CFG, 'x', 10, { fetchImpl: flaky, waitsMs: [0, 0, 0] }), true);
+    assert.equal(n, 3);
+    let m = 0;
+    const bad = (async () => { m++; return new Response('x', { status: 500 }); }) as unknown as typeof fetch;
+    await assert.rejects(hasObservationsSince(CFG, 'x', 10, { fetchImpl: bad, waitsMs: [0, 0] }), /after 3 tries: HTTP 500/);
+    assert.equal(m, 3);
   });
 });
 

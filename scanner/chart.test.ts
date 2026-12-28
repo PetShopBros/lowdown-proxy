@@ -75,3 +75,13 @@ test('주소: chart.svg 규칙이 서버 페이지 규칙보다 앞에 있다', 
   assert.ok(s.indexOf('/servers/:ns/:name/chart.svg') >= 0);
   assert.ok(s.indexOf('/servers/:ns/:name/chart.svg') < s.indexOf('/servers/:ns/:name'));
 });
+
+test('변경이 5건을 넘어도 전부 표시: changed_on 이 있으면 그것, 없으면(예전 카드) events 와 tools_changed 를 합친다', () => {
+  const days = ['2026-12-12', '2026-12-18', '2026-12-19', '2026-12-23', '2026-12-24', '2026-12-25'];
+  const daily = Array.from({ length: 20 }, (_, i) => `2026-12-${String(i + 6).padStart(2, '0')}`).map((x) => d(x, { tools_changed: days.includes(x) }));
+  const events = days.slice(1).map((day) => ({ day, kinds: ['schema_changed'] }));
+  for (const dc of [{ events, changed_on: days }, { events }]) {
+    const c = chartData(card(daily, { definition_changes: dc }))!;
+    assert.deepEqual(c.cells.filter((x) => x.changed).map((x) => x.day), days);
+  }
+});
