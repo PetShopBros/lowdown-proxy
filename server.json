@@ -2,6 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.PetShopBros/lowdown-proxy",
   "description": "Dated facts on MCP servers: daily checks, Registry and card declarations, packages, payment terms.",
+  "websiteUrl": "https://lowdown-proxy.vercel.app/",
   "repository": {
     "url": "https://github.com/PetShopBros/lowdown-proxy",
     "source": "github"

@@ -64,6 +64,39 @@ label{font-weight:650;display:block;margin-bottom:8px}.row{display:flex;gap:12px
 code{font:15px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}.pick{display:block;user-select:all;-webkit-user-select:all;background:var(--band);padding:16px 18px;border-radius:6px;font-size:16px}
 @media (max-width:860px){.hero{grid-template-columns:minmax(0,1fr);gap:40px;padding:36px 0 52px}.door{grid-template-columns:minmax(0,1fr);gap:8px;padding:22px 8px}.door b{justify-self:start;margin-top:8px}.facts{grid-template-columns:1fr}.btn{width:100%;text-align:center}td,th{padding-left:9px;padding-right:9px}.page{padding-top:32px}}`;
 
+// 공식 사이트 표시 (2026-12-29, 이반 승인): 구글 AI 가 "별도 홈페이지 없음"이라고 답해, 이름·주소·로고·공식 배포처를 schema.org 형식으로 첫 화면에만 넣는다.
+//   실행되는 스크립트가 아니라 데이터다. 값은 사실만(점수·평가 없음).
+export const SITE_IDENTITY = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${SITE}/#website`,
+      name: "Lowdown",
+      alternateName: ["Lowdown MCP", "lowdown-proxy"],
+      url: `${SITE}/`,
+      inLanguage: "en",
+      publisher: { "@id": `${SITE}/#lowdown` },
+    },
+    {
+      "@type": "Project",
+      "@id": `${SITE}/#lowdown`,
+      name: "Lowdown",
+      description: "Dated daily records of what public MCP servers declare and what is observed about them.",
+      url: `${SITE}/`,
+      logo: `${SITE}/public/icon-512.png`,
+      parentOrganization: { "@type": "Organization", name: "ART2META", url: "https://art2meta.com/" },
+      sameAs: [
+        "https://github.com/PetShopBros/lowdown-proxy",
+        "https://github.com/PetShopBros/lowdown-data",
+        "https://huggingface.co/datasets/art2meta/lowdown-mcp-observations",
+        "https://www.npmjs.com/package/lowdown-proxy",
+      ],
+    },
+  ],
+};
+const identityTag = () => `<script type="application/ld+json">${JSON.stringify(SITE_IDENTITY).replace(/</g, "\\u003c")}</script>\n`;
+
 function shell(o: { title: string; description: string; path: string; body: string }): string {
   const url = `${SITE}${o.path}`;
   return `<!doctype html>
@@ -77,7 +110,7 @@ function shell(o: { title: string; description: string; path: string; body: stri
 <meta property="og:title" content="${esc(o.title)}">
 <meta property="og:description" content="${esc(o.description.slice(0, 300))}">
 <meta property="og:url" content="${esc(url)}">
-<link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+${o.path === "/" ? identityTag() : ""}<link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <style>${STYLE}</style></head>
 <body>${SITE_HEADER}
 ${o.body}
@@ -119,7 +152,7 @@ export function renderHome(s: StatusSnapshot | null): string {
       `<p><strong>${days ? `${days} days in a row` : "Every day"}</strong> of daily checks, since October 6, 2026.</p>` +
       `<p><strong>Facts with dates.</strong> No scores, no rankings, open to recompute.</p></section>` +
       `<section class="sec" id="agents"><h2>For crawlers and agents</h2>` +
-      `<p>Lowdown records, once a day, what MCP Registry servers actually do: whether they answer initialize and tools/list, whether they require authentication, and when their tool definitions change. Recorded facts with dates, not scores.</p>` +
+      `<p>This is the official website of Lowdown, also called Lowdown MCP or lowdown-proxy. Lowdown records, once a day, what MCP Registry servers actually do: whether they answer initialize and tools/list, whether they require authentication, and when their tool definitions change. Recorded facts with dates, not scores.</p>` +
       `<ul><li><a href="/servers">All observed servers</a>, each with its own page, and the <a href="/sitemap.xml">sitemap</a></li>` +
       `<li>One server: <code>GET ${SITE}/api/reputation/mcp:{namespace}/{name}</code></li>` +
       `<li><a href="${SITE}/llms.txt">llms.txt</a>, <a href="${SITE}/openapi.json">OpenAPI</a>, <a href="${SITE}/menu.json">menu.json</a>, <a href="${SITE}/status.json">status.json</a>, <a href="/agents">visitors by name</a></li>` +

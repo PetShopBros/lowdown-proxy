@@ -46,7 +46,14 @@ test('첫 화면: 예전 홈에서 갈 수 있던 곳을 모두 갈 수 있다',
   const home: string = face.renderHome(snap);
   assert.match(home, /<title>Lowdown: daily evidence about MCP servers<\/title>/);
   assert.ok(home.includes(`<link rel="canonical" href="${SITE}/">`));
-  assert.ok(!/noindex|<script/i.test(home), '색인 허용, 스크립트 없이 읽힘');
+  assert.ok(!/noindex|<script(?! type="application\/ld\+json">)/i.test(home), '색인 허용, 실행되는 스크립트 없음');
+  // 공식 사이트 표시: 첫 화면에만, 바르게 읽히는 JSON
+  const ld = [...home.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  assert.equal(ld.length, 1);
+  const site = JSON.parse(ld[0]![1]!)['@graph'][0];
+  assert.equal(site['@type'], 'WebSite');
+  assert.equal(site.url, 'https://lowdown-proxy.vercel.app/');
+  assert.ok(home.includes('This is the official website of Lowdown'));
   for (const href of [
     '/servers', '/sitemap.xml', '/check', '/search', '/data', '/operators', '/connect', '/status', '/agents', '/privacy', '/terms',
     `${SITE}/llms.txt`, `${SITE}/openapi.json`, `${SITE}/menu.json`, `${SITE}/status.json`,

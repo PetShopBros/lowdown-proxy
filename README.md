@@ -3,6 +3,8 @@
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/petshopbros/lowdown-proxy)
 [![Lowdown](https://lowdown.art2meta.com/servers/io.github.PetShopBros/lowdown-proxy/badge.svg)](https://lowdown.art2meta.com/servers/io.github.PetShopBros/lowdown-proxy?ref=badge)
 
+**Website: https://lowdown-proxy.vercel.app/**
+
 Lowdown records dated facts about public MCP servers before you install or connect them:
 whether each server answered `initialize` and `tools/list` on daily checks, what the official
 MCP Registry and the server's own cards declare, the state of its npm and PyPI packages,

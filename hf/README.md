@@ -24,6 +24,8 @@ configs:
 ---
 # lowdown-data
 
+**Lowdown website: https://lowdown-proxy.vercel.app/**
+
 This dataset is a copy of [PetShopBros/lowdown-data](https://github.com/PetShopBros/lowdown-data) on GitHub, which is the source of record. Files are copied unchanged after each daily archive (around 00:45 UTC); `MANIFEST.csv` lists each file with its row count and SHA-256, so the two copies can be compared.
 
 Lowdown is a time-series record of the gap between what the official MCP Registry declares and what is actually observed. It records what changed and when. It does not score, grade, or rank servers.

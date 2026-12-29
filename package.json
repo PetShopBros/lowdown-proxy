@@ -42,6 +42,11 @@
     "lowdown"
   ],
   "license": "MIT",
+  "homepage": "https://lowdown-proxy.vercel.app/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PetShopBros/lowdown-proxy.git"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
     "@supabase/supabase-js": "^2.45.0",
