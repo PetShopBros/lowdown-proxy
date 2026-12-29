@@ -19,17 +19,15 @@ const esc = (v: unknown): string =>
 export const FACE_KINDS = ["home", "connect", "operators", "data", "status"] as const;
 
 // ── api/page.ts 와 같은 부분 (시작) ──
-const MARK =
-  `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect y="1" width="26" height="4.5" fill="var(--link)"/><rect y="7.5" width="26" height="4.5" fill="var(--link)" opacity=".35"/>` +
-  `<rect y="14" width="26" height="4.5" fill="var(--red)"/><rect y="20.5" width="26" height="4.5" fill="var(--link)" opacity=".35"/></svg>`;
+const MARK = `<img src="/public/logo-144.png" width="40" height="40" alt="" style="background:#fff;border-radius:9px">`;
 export const SITE_HEADER =
   `<header class="top"><div class="w"><a class="logo" href="/">${MARK}Lowdown</a><nav aria-label="Lowdown"><a href="/check">Check my servers</a><a href="/servers">Servers</a>` +
   `<a href="https://petshopbros.github.io/lowdown-pages/reports/">Reports</a><a href="/operators">For operators</a><a href="/data">Data</a></nav></div></header>`;
 export const SITE_FOOTER =
   `<div class="end"><div class="w"><span>Lowdown is made by <a href="https://art2meta.com/">ART2META</a>. Data under CC BY 4.0.</span>` +
   `<a href="/status">Status</a><a href="https://github.com/PetShopBros/lowdown-proxy">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></div>`;
-export const PALETTE_LIGHT = `--bg:#fff;--fg:#10291f;--muted:#4d6258;--line:#cfdcd4;--link:#0f6b46;--band:#eaf3ed;--red:#c2281a;--redband:#fdecea;--on:#fff`;
-export const PALETTE_DARK = `--bg:#0f1714;--fg:#e6efea;--muted:#9db2a7;--line:#2a3a33;--link:#5cc796;--band:#17231e;--red:#ff8a7a;--redband:#34201d;--on:#0c1a14`;
+export const PALETTE_LIGHT = `--bg:#fff;--fg:#0a1a38;--muted:#4c5d7a;--line:#d0dbec;--link:#0a50c8;--band:#edf4fe;--red:#c2281a;--redband:#fdecea;--on:#fff`;
+export const PALETTE_DARK = `--bg:#0c1220;--fg:#e6edf8;--muted:#9fb0ca;--line:#27354e;--link:#7db0ff;--band:#141e31;--red:#ff8a7a;--redband:#34201d;--on:#0a1a38`;
 export const FRAME_CSS = `@font-face{font-family:"Schibsted Grotesk";src:url(/fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 900;font-display:swap}
 .w{max-width:1120px;margin:0 auto;padding:0 32px;box-sizing:border-box}
 .top .w{display:flex;align-items:center;gap:8px 32px;min-height:76px;flex-wrap:wrap}.logo{font-weight:800;font-size:23px;letter-spacing:-.02em;color:var(--fg);text-decoration:none;display:flex;align-items:center;gap:10px}
@@ -70,6 +68,7 @@ function shell(o: { title: string; description: string; path: string; body: stri
   const url = `${SITE}${o.path}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="/public/logo-144.png">
 <title>${esc(o.title)}</title>
 <meta name="description" content="${esc(o.description.slice(0, 300))}">
 <link rel="canonical" href="${esc(url)}">
