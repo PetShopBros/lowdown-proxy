@@ -230,12 +230,19 @@ describe('buildMonthly / renderMonthly', () => {
   test('8절: 기록하는 것 목록 (고정 문단, 해설 자리·Basis 없음)', () => {
     const at = md.indexOf('## 8. What Lowdown records');
     assert.ok(at > md.indexOf('### Coverage'));
-    const s8 = md.slice(at);
+    const s8 = md.slice(at, md.indexOf('## Appendix'));
     for (const h of ['### Observations', '### Ways to read', '### Bulk data and integrity', '### About Lowdown itself']) assert.ok(s8.includes(h), h);
     for (const w of ['menu `status`', 'menu `tools`', 'menu `content-flags`', 'menu `registry`', 'menu `packages`', 'menu `payment`', 'menu `agent-reports`', 'install-check', 'change-watch', '/api/find', '/mcp', 'lowdown-mcp', 'feed.xml', 'badge.svg', 'lowdown.evidence-snapshot', 'lowdown-attestation/1', 'OpenTimestamps', 'status.json', '/agents', 'P1–P7', 'R1–R3', 'stdio sandbox']) assert.ok(s8.includes(w), w);
     assert.doesNotMatch(s8, /TODO|_Basis:/);
     assert.doesNotMatch(s8, /`watch`|bulk-history|receipt/i);
     assert.equal(NOTABLE_RULES.length, 10);
+  });
+
+  test('맨 앞 핵심 세 줄과 소개 문구, 세부 표는 부록 (2026-12-29)', () => {
+    const order = ['## In short', '> **Look up an MCP server', '## 1. At a glance', '## 8. What Lowdown records', '## Appendix: detailed status tables', '### What the HTTP 402 answers said', '\n## About Lowdown\n'].map((h) => md.indexOf(h));
+    assert.ok(order.every((x, i) => x > (i ? order[i - 1]! : -1)), order.join(','));
+    assert.ok(md.indexOf('| error_type |') > md.indexOf('## Appendix'));
+    assert.doesNotMatch(md, /\b(safe|trusted|certified|guarantee)/i);
   });
 
   test('절마다 기준과 재계산 가능 여부, 해설 자리', () => {
@@ -420,7 +427,7 @@ describe('2절 402 분류 (2026-12-01)', () => {
     assert.deepEqual(d.stage, { initialize: 2, tools_list: 1, unknown: 1 });
   });
 
-  test('보고서 2절에 표·단계 줄·기준 문장, 서버 이름 없음', () => {
+  test('보고서 부록에 표·단계 줄·기준 문장, 서버 이름 없음', () => {
     const s = newState();
     accumulate(s, [p402('mcp:p1', '2026-11-21T01:00:00Z', { payment_cause: 'platform_limit', payment_platform: 'vercel', payment_stage: 'initialize' })], NOV, new Set());
     const md = renderMonthly(buildMonthly(s, new Map(), COUNTS, NOV, { version: 'v1', size: 0, from: '2026-10-07' }, new Date('2026-12-01T03:00:00Z')));
@@ -429,7 +436,7 @@ describe('2절 402 분류 (2026-12-01)', () => {
     assert.match(md, /\| Payment terms stated: x402 \| 0 \|/);
     assert.match(md, /Stage of the 402: 1 at `initialize`, 0 at `tools\/list`\./);
     assert.match(md, /_Basis: Servers whose representative attempt[^_]*it is not a payment request\. Lowdown does not pay/);
-    assert.ok(md.indexOf('### What the HTTP 402') < md.indexOf('## 3. MCP Registry'));
+    assert.ok(md.indexOf('### What the HTTP 402') > md.indexOf('## Appendix')); // 부록으로 옮김(2026-12-29)
     assert.doesNotMatch(md, /mcp:p1/);
   });
 });

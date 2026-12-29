@@ -845,6 +845,24 @@ export function purposeSection(d: MonthlyData): string[] {
   ];
 }
 
+// 소개 문구 (2026-12-29 이반 요청). 하는 일만 적는다 — 안전·보증·점수를 뜻하는 말은 쓰지 않는다.
+const CHECK_FIRST = [
+  '> **Look up an MCP server before you connect it.** Lowdown checks every server in the official MCP Registry that can be called, once a day, and keeps the dated record: does it answer, does it ask for credentials, and what changed in its tools. Search by name at https://lowdown.art2meta.com/ or add `https://lowdown-proxy.vercel.app/mcp` to your AI assistant. No account needed.',
+  '',
+];
+const ABOUT_SECTION = [
+  '## About Lowdown',
+  '',
+  'Tools that AI assistants depend on can change without a new version number or a notice. Lowdown is an independent, dated record of those changes: facts with dates, no scores and no rankings, open for anyone to recompute.',
+  '',
+  '- **Choosing a server?** Search its record: https://lowdown.art2meta.com/',
+  '- **Using an AI assistant?** Add the remote MCP server `https://lowdown-proxy.vercel.app/mcp`, then ask about a server by name before connecting it.',
+  '- **Running a server?** Find its page and request a free report of what Lowdown has recorded about it.',
+  '- **Writing or researching?** Use the daily files under CC BY 4.0: https://github.com/PetShopBros/lowdown-data',
+  '',
+  'Lowdown is made by ART2META: https://art2meta.com/',
+];
+
 export function renderMonthly(d: MonthlyData): string {
   const labels = basisLabels(parseMonth(d.month));
   const s = d.status;
@@ -865,6 +883,13 @@ export function renderMonthly(d: MonthlyData): string {
     '',
     d.partial ? `> DRAFT: generated ${d.generated_at} before the month closed. Numbers will change.` : `> Generated ${d.generated_at} from the database. Period: ${d.period.start} to ${d.period.end} (UTC, end excluded).`,
     '',
+    '## In short',
+    '',
+    `- **${pct(tc.changed, tc.eligible)} of the servers compared changed their tool definitions during the month** (${n(tc.changed)} of ${n(tc.eligible)}). Any difference counts, small ones included. Of ${n(radar)} changes confirmed by fixed rules, ${pct(radarSameVersion, radar)} came with the same server version number.`,
+    `- **${n(s.reached_level['2'])} servers listed their tools without credentials**, ${pct(s.reached_level['2'], s.attempted)} of those checked.`,
+    `- **${pct(s.status_401_403, s.attempted)} asked for credentials.** Changes to their tools cannot be seen from outside.`,
+    '',
+    ...CHECK_FIRST,
     ...(d.index ? indexSection(d.index) : []),
     '## 1. At a glance',
     '',
@@ -889,9 +914,7 @@ export function renderMonthly(d: MonthlyData): string {
       ],
     ),
     '',
-    table(['HTTP status (representative attempt)', 'Servers'], s.http_status.slice(0, 10).map((x) => [x.key, n(x.count)])),
-    '',
-    table(['error_type', 'Servers'], s.error_type.slice(0, 10).map((x) => [x.key, n(x.count)])),
+    'HTTP status, error and HTTP 402 tables are in the appendix.',
     '',
     'The Scanner sends `initialize` and `tools/list` only. It never calls a tool and does not authenticate. A 401 or 403 is the status that was observed; it is not classified as success or failure.',
 
@@ -907,27 +930,6 @@ export function renderMonthly(d: MonthlyData): string {
     meta('status', d),
     '',
     meta('transitions', d),
-    '',
-    '### What the HTTP 402 answers said',
-    '',
-    `Servers whose last observed day returned HTTP 402: ${n(d.payment.servers_402)}.`,
-    '',
-    table(
-      ['What the 402 said', 'Servers'],
-      [
-        ...PAYMENT_PROTOCOLS.map((p) => {
-          const x = d.payment.terms[p];
-          return [`Payment terms stated: ${PAYMENT_PROTOCOL_LABEL[p]}`, n(x.servers) + (x.nonstandard ? ` (${n(x.nonstandard)} nonstandard)` : '')];
-        }),
-        ...(['vercel', 'alpic', 'supabase', 'other'] as const).map((p) => [`Hosting-platform limit, not a payment request: ${PAYMENT_PLATFORM_LABEL[p]}`, n(d.payment.platform[p])]),
-        ['402 without readable terms', n(d.payment.unreadable)],
-        ['Not read (402 recorded before 2026-11-12)', n(d.payment.not_read)],
-      ],
-    ),
-    '',
-    `Stage of the 402: ${n(d.payment.stage.initialize)} at \`initialize\`, ${n(d.payment.stage.tools_list)} at \`tools/list\`` + (d.payment.stage.unknown ? `, ${n(d.payment.stage.unknown)} not recorded.` : '.'),
-    '',
-    meta('payment', d),
     '',
     `### Fixed sample since ${d.trend.from}`,
     '',
@@ -1034,6 +1036,37 @@ export function renderMonthly(d: MonthlyData): string {
     meta('coverage', d),
     '',
     ...RECORDS_SECTION,
+    '',
+    '## Appendix: detailed status tables',
+    '',
+    table(['HTTP status (representative attempt)', 'Servers'], s.http_status.slice(0, 10).map((x) => [x.key, n(x.count)])),
+    '',
+    table(['error_type', 'Servers'], s.error_type.slice(0, 10).map((x) => [x.key, n(x.count)])),
+    '',
+    '_Same servers and days as the first table of section 2._',
+    '',
+    '### What the HTTP 402 answers said',
+    '',
+    `Servers whose last observed day returned HTTP 402: ${n(d.payment.servers_402)}.`,
+    '',
+    table(
+      ['What the 402 said', 'Servers'],
+      [
+        ...PAYMENT_PROTOCOLS.map((p) => {
+          const x = d.payment.terms[p];
+          return [`Payment terms stated: ${PAYMENT_PROTOCOL_LABEL[p]}`, n(x.servers) + (x.nonstandard ? ` (${n(x.nonstandard)} nonstandard)` : '')];
+        }),
+        ...(['vercel', 'alpic', 'supabase', 'other'] as const).map((p) => [`Hosting-platform limit, not a payment request: ${PAYMENT_PLATFORM_LABEL[p]}`, n(d.payment.platform[p])]),
+        ['402 without readable terms', n(d.payment.unreadable)],
+        ['Not read (402 recorded before 2026-11-12)', n(d.payment.not_read)],
+      ],
+    ),
+    '',
+    `Stage of the 402: ${n(d.payment.stage.initialize)} at \`initialize\`, ${n(d.payment.stage.tools_list)} at \`tools/list\`` + (d.payment.stage.unknown ? `, ${n(d.payment.stage.unknown)} not recorded.` : '.'),
+    '',
+    meta('payment', d),
+    '',
+    ...ABOUT_SECTION,
   ];
   return out.join('\n');
 }

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed (2026-12-29, monthly report)
 - The report opens with one sentence on what MCP servers are. The index section says that the fixed-sample share counts the members checked that day.
+- Three key lines come first, followed by how to look up a server. The HTTP status, error and HTTP 402 tables moved to an appendix; section numbers are unchanged. The report ends with a short section about Lowdown.
 
 ### Added (2026-12-28, Lowdown MCP Index)
 - The monthly report opens with the Lowdown MCP Index: how many MCP Registry servers answered `tools/list` without credentials, with 2026-11-13 as 100. Next to it, not mixed into it: new Registry entries in 7 days and the share of the fixed sample whose tool definitions changed from one day to the next. No server is scored or ranked. Days when the check did not finish get no value. Definition `lowdown-mcp-index/1` in `scanner/mcp-index-lib.ts`.
