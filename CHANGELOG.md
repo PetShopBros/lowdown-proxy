@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (2026-12-29, home page)
+- The home page asks one question and leads to separate pages: check my servers, look up one server, monthly reports, `/operators`, `/connect`, `/data` and `/status`. Every earlier address still works. The server list stays at `/servers`; the hourly status is also at `/status` (`/status.json` is unchanged). A section for crawlers and agents links the server list, the sitemap, llms.txt, the API and the daily files. The page needs no JavaScript.
+- `/check` also finds remote servers by address. Only the host name is used; the path, the query and any credentials in an address are dropped. Results come first and say how many servers changed their tools in the last 7 days.
+- Pages share one header, colors and typeface (Schibsted Grotesk, SIL Open Font License, served from this site).
+
 ### Changed (2026-12-29, monthly report)
 - The report opens with one sentence on what MCP servers are. The index section says that the fixed-sample share counts the members checked that day.
 - Three key lines come first, followed by how to look up a server. The HTTP status, error and HTTP 402 tables moved to an appendix; section numbers are unchanged. The report ends with a short section about Lowdown.

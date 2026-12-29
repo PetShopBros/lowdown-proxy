@@ -10,6 +10,10 @@ import { next, waitUntil } from "@vercel/functions";
 export const config = {
   matcher: [
     "/",
+    "/connect", // 2026-12-29: 첫 화면에서 나눈 안내 페이지(api/face.ts)
+    "/operators",
+    "/data",
+    "/status",
     "/servers",
     "/servers/:path*",
     "/search", // 2026-11-27: 사람용 검색(api/page.ts kind=search). 검색어는 경로의 ?q= 로 남는다(/api/find 와 같은 수준)

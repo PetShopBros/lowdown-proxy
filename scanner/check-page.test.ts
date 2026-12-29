@@ -165,11 +165,11 @@ test("설정 파일: Claude Desktop·Cursor 형식(mcpServers) — npx·uvx·버
       local: { command: "C:\\tools\\node.exe", args: ["C:\\code\\my-server\\index.js"] },
     },
   }));
-  assert.deepEqual(r.ids, ["@modelcontextprotocol/server-filesystem", "pypi:mcp-server-fetch", "npm:brave-search-mcp"]);
-  assert.deepEqual(r.skipped.map((x) => x.reason.split(" (")[0]), ["remote URL", "container image", "local command"]);
-  // 비밀값·경로·URL 은 결과 어디에도 없다
+  assert.deepEqual(r.ids, ["@modelcontextprotocol/server-filesystem", "pypi:mcp-server-fetch", "npm:brave-search-mcp", "host:mcp.example.com"]);
+  assert.deepEqual(r.skipped.map((x) => x.reason.split(" (")[0]), ["container image", "local command"]);
+  // 비밀값·경로·쿼리는 결과 어디에도 없다. 원격 주소는 호스트 이름만(12/29)
   const all = JSON.stringify(r);
-  for (const secret of ["SECRET", "secret-dir", "mcp.example.com", "sk-", "Bearer", "my-server"]) assert.ok(!all.includes(secret), secret);
+  for (const secret of ["SECRET", "secret-dir", "/mcp", "token=", "sk-", "Bearer", "my-server"]) assert.ok(!all.includes(secret), secret);
 });
 
 test("설정 파일: VS Code(servers, mcp.servers)·Claude Code(projects 안 mcpServers)·pnpm dlx·uv tool run·--from", () => {
@@ -194,7 +194,7 @@ test("설정 파일 칸: name 속성 없음(양식에 실리지 않음), 보안 
   const ta = b.match(/<textarea id="cfg"[^>]*>/)![0];
   assert.ok(!/\sname=/.test(ta), "붙여넣기 칸은 제출되지 않는다");
   assert.ok(b.indexOf("is not sent to Lowdown") > b.indexOf('id="cfg"'));
-  assert.match(b, /API keys, environment variables, headers, URLs and other arguments in the file are not read, sent or stored/);
+  assert.match(b, /API keys, environment variables, headers, the rest of each address and other arguments are not sent or stored/);
   assert.ok(!b.includes("fetch(") && !b.includes("XMLHttpRequest") && !b.includes("sendBeacon"), "스크립트가 따로 보내지 않는다");
 });
 

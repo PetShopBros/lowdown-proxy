@@ -126,11 +126,33 @@ const STATE_TEXT: Record<string, string> = {
   mixed: "its remotes gave different results",
 };
 
-const STYLE = `:root{--bg:#fff;--fg:#1a1a1a;--muted:#5f6368;--line:#e3e3e3;--link:#1a56db}
-@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#ececec;--muted:#a0a0a0;--line:#2c2c2c;--link:#8ab4f8}}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
-h1{font-size:1.5rem;line-height:1.3;word-break:break-word;margin:.2em 0 .4em}h2{font-size:1.1rem;margin:1.8em 0 .4em}
+// 머리·바닥·색 (2026-12-29): api/face.ts 의 같은 부분과 글자까지 같아야 한다(scanner/face.test.ts 가 비교).
+const MARK =
+  `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect y="1" width="26" height="4.5" fill="var(--link)"/><rect y="7.5" width="26" height="4.5" fill="var(--link)" opacity=".35"/>` +
+  `<rect y="14" width="26" height="4.5" fill="var(--red)"/><rect y="20.5" width="26" height="4.5" fill="var(--link)" opacity=".35"/></svg>`;
+export const SITE_HEADER =
+  `<header class="top"><div class="w"><a class="logo" href="/">${MARK}Lowdown</a><nav aria-label="Lowdown"><a href="/check">Check my servers</a><a href="/servers">Servers</a>` +
+  `<a href="https://petshopbros.github.io/lowdown-pages/reports/">Reports</a><a href="/operators">For operators</a><a href="/data">Data</a></nav></div></header>`;
+export const SITE_FOOTER =
+  `<div class="end"><div class="w"><span>Lowdown is made by <a href="https://art2meta.com/">ART2META</a>. Data under CC BY 4.0.</span>` +
+  `<a href="/status">Status</a><a href="https://github.com/PetShopBros/lowdown-proxy">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></div>`;
+export const PALETTE_LIGHT = `--bg:#fff;--fg:#10291f;--muted:#4d6258;--line:#cfdcd4;--link:#0f6b46;--band:#eaf3ed;--red:#c2281a;--redband:#fdecea;--on:#fff`;
+export const PALETTE_DARK = `--bg:#0f1714;--fg:#e6efea;--muted:#9db2a7;--line:#2a3a33;--link:#5cc796;--band:#17231e;--red:#ff8a7a;--redband:#34201d;--on:#0c1a14`;
+export const FRAME_CSS = `@font-face{font-family:"Schibsted Grotesk";src:url(/fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 900;font-display:swap}
+.w{max-width:1120px;margin:0 auto;padding:0 32px;box-sizing:border-box}
+.top .w{display:flex;align-items:center;gap:8px 32px;min-height:76px;flex-wrap:wrap}.logo{font-weight:800;font-size:23px;letter-spacing:-.02em;color:var(--fg);text-decoration:none;display:flex;align-items:center;gap:10px}
+.top nav{display:flex;flex-wrap:wrap;gap:4px 26px;margin-left:auto}.top nav a{color:var(--fg);text-decoration:none;font-size:16px;font-weight:500;padding:6px 0;border-bottom:2px solid transparent}.top nav a:hover{border-color:var(--link)}
+.end{border-top:1px solid var(--line);margin-top:56px;padding:28px 0 44px;font-size:15px;color:var(--muted)}.end .w{display:flex;gap:10px 24px;flex-wrap:wrap}.end span{margin-right:auto}.end a{color:var(--muted)}
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+@media (max-width:860px){.w{padding:0 20px}.top .w{padding-top:16px;padding-bottom:10px}.top nav{margin:0;gap:4px 18px;width:100%}}`;
+
+const STYLE = `:root{${PALETTE_LIGHT}}
+@media (prefers-color-scheme:dark){:root{${PALETTE_DARK}}}
+${FRAME_CSS}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 "Schibsted Grotesk",system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:32px 32px 0;box-sizing:border-box}main>*{max-width:52rem;box-sizing:border-box}@media (max-width:860px){main{padding:24px 20px 0}}
+h1{font-size:clamp(1.7rem,3.4vw,2.4rem);line-height:1.15;letter-spacing:-.02em;font-weight:750;word-break:break-word;margin:.2em 0 .5em}h2{font-size:1.3rem;line-height:1.3;letter-spacing:-.01em;margin:2em 0 .5em}
+tbody tr:nth-child(odd) td{background:var(--band)}.hit{color:var(--red);font-weight:650}
 a{color:var(--link)}.lead{font-size:1.05rem}.muted{color:var(--muted);font-size:.9rem}
 ul{padding-left:1.2em}li{margin:.2em 0}code{font-size:.9em;word-break:break-all}
 footer{margin-top:2.5em;border-top:1px solid var(--line);padding-top:1em}
@@ -141,7 +163,7 @@ th,td{text-align:left;padding:.35em .45em;border-bottom:1px solid var(--line);ve
 .bar{display:inline-block;height:.7em;background:var(--link);opacity:.55;vertical-align:middle}
 .search{display:flex;flex-wrap:wrap;gap:.5em;align-items:center;margin:1em 0 .3em}
 .search input{flex:1 1 18em;font:inherit;padding:.4em .6em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
-.search button{font:inherit;padding:.4em 1em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--link);cursor:pointer}
+.search button{font:inherit;font-weight:650;padding:.6em 1.3em;border:2px solid var(--link);border-radius:6px;background:var(--link);color:var(--on);cursor:pointer}
 .menu{display:flex;flex-wrap:wrap;gap:.3em .9em;margin:.6em 0 1em;padding:.5em 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:.92rem}
 .menu a[aria-current]{color:var(--fg);font-weight:600;text-decoration:none}
 .chk{border-bottom:1px solid var(--line);padding:.5em 0}.chk p{margin:.2em 0}.chk ul{margin:.2em 0;font-size:.92rem}
@@ -163,9 +185,9 @@ ${o.noindex ? '<meta name="robots" content="noindex">\n' : ""}<link rel="canonic
 <meta property="og:description" content="${esc(o.description.slice(0, 300))}">
 <meta property="og:url" content="${esc(o.canonical)}">
 <style>${STYLE}</style></head>
-<body><main>
+<body>${SITE_HEADER}<main>
 ${o.body}
-</main></body></html>`;
+</main>${SITE_FOOTER}</body></html>`;
 }
 
 /** GET /api/reputation 응답(JSON) → 서버 기록 페이지. 응답이 페이지를 만들 만하지 않으면 null(404). */
@@ -798,7 +820,7 @@ export function renderServerPage(name: string, j: Record<string, any>, opts: { i
   const lookup = typeof j.source?.lookup === "string" && j.source.lookup.startsWith(SITE) ? j.source.lookup : `${SITE}/api/reputation/mcp:${name}`;
   parts.push(
     `<footer class="muted"><p>This page is Lowdown's record of observations, not the official page of this server. ` +
-      `Lowdown checks a sample of MCP Registry servers once a day from one network location (POST initialize, then tools/list; no tool calls, no credentials). ` +
+      `Lowdown checks every MCP Registry server that can be checked once a day from one network location (POST initialize, then tools/list; no tool calls, no credentials). ` +
       `Each line is a recorded fact with a date, not a score or a judgment. A day without a check is not counted as a failure.</p>` +
       `<p>Data: <a href="${esc(lookup)}">JSON for this server</a> · <a href="https://github.com/PetShopBros/lowdown-data">daily dataset (CC BY 4.0)</a> · <a href="${SITE}/llms.txt">llms.txt</a> · <a href="#source">how to cite</a></p>` +
       `</footer>`,
@@ -1611,9 +1633,23 @@ const CHECK_TOKEN = /^[A-Za-z0-9@._~:\/-]{1,214}$/;
 export type CheckItem = { input: string; target: string | null };
 export type CheckPlan = { items: CheckItem[]; duplicates: number; over: number; truncated: boolean; empty: boolean };
 
+// 주소로 찾기 (2026-12-29, 이반 승인): 원격 서버는 주소의 호스트 이름만 쓴다. 경로·쿼리·사용자 정보는 비밀값일 수 있어 버린다.
+//   host:<이름> → MCP Registry 가 그 호스트를 선언한 항목. 사내·개인 주소(.local 등, IP, 한 단어)는 찾지 않는다.
+const HOST_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/;
+const PRIVATE_HOST_RE = /\.(local|localhost|internal|intranet|lan|home|corp|arpa|ts\.net)$/;
+export function publicHost(raw: string): string | null {
+  const h = raw.toLowerCase().replace(/^.*@/, "").replace(/:\d+$/, "").replace(/\.$/, "");
+  return HOST_RE.test(h) && !PRIVATE_HOST_RE.test(h) ? h : null;
+}
+
 /** 입력 한 개 → 조회 API 대상. 형식이 안 맞으면 null(조회하지 않음). */
 export function checkTarget(raw: string): string | null {
   const t = raw.trim();
+  const addr = /^(?:host:|https?:\/\/)([^\/?#\s]+)/i.exec(t);
+  if (addr) {
+    const h = publicHost(addr[1]!);
+    return h ? `host:${h}` : null;
+  }
   if (!CHECK_TOKEN.test(t)) return null;
   if (/^(mcp|npm|pypi):/.test(t)) {
     const rest = t.slice(t.indexOf(":") + 1);
@@ -1641,7 +1677,9 @@ export function planCheck(raw: unknown): CheckPlan {
     if (seen.has(key)) { duplicates++; continue; }
     seen.add(key);
     if (items.length >= CHECK_MAX) { over++; continue; }
-    items.push({ input: input.slice(0, 214), target });
+    // 주소는 호스트 이름만 화면·공유 주소에 남긴다
+    const shown = target?.startsWith("host:") ? target : /^https?:\/\//i.test(input) ? "(an address that cannot be looked up)" : input.slice(0, 214);
+    items.push({ input: shown, target });
   }
   return { items, duplicates, over, truncated, empty: items.length === 0 };
 }
@@ -1651,7 +1689,7 @@ export const checkUrl = (inputs: string[]) => `/check?s=${encodeURIComponent(inp
 export function checkForm(value = ""): string {
   return (
     `<form action="/check" method="get">` +
-    `<label for="s"><strong>MCP servers</strong>: one per line. A Registry name (<code>io.github.user/server</code>), an npm package (<code>@scope/package</code> or <code>npm:name</code>), a PyPI package (<code>pypi:name</code>), or a short name.</label>` +
+    `<label for="s"><strong>Names to check</strong>, one per line: a Registry name (<code>io.github.user/server</code>), the host name of a remote server (<code>host:mcp.example.com</code>), an npm package (<code>@scope/package</code> or <code>npm:name</code>), a PyPI package (<code>pypi:name</code>), or a short name.</label>` +
     `<textarea id="s" name="s" rows="8" style="display:block;width:100%;box-sizing:border-box;font:inherit;font-size:.9rem;margin:.4em 0;padding:.5em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)">${esc(value)}</textarea>` +
     `<div class="search" style="margin-top:0"><button type="submit">Check</button><span class="muted">Up to ${CHECK_MAX} servers. Results keep your order.</span></div>` +
     `</form>`
@@ -1698,6 +1736,13 @@ export const CONFIG_PARSER_JS = String.raw`function lowdownExtract(text) {
     var m = /^([A-Za-z0-9._-]+)(\[[^\]]*\])?([=<>!~@].*)?$/.exec(s);
     return m ? m[1] : null;
   }
+  function hostName(u) {
+    var m = typeof u === "string" ? /^https?:\/\/([^\/?#\s]+)/i.exec(u) : null;
+    if (!m) return null;
+    var h = m[1].toLowerCase().replace(/^.*@/, "").replace(/:\d+$/, "").replace(/\.$/, "");
+    if (h.length > 253 || !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/.test(h)) return null;
+    return /\.(local|localhost|internal|intranet|lan|home|corp|arpa|ts\.net)$/.test(h) ? null : h;
+  }
   for (var g = 0; g < groups.length; g++) {
     for (var name in groups[g]) {
       if (!Object.prototype.hasOwnProperty.call(groups[g], name)) continue;
@@ -1714,8 +1759,11 @@ export const CONFIG_PARSER_JS = String.raw`function lowdownExtract(text) {
       else if (cmd === "uv" && args[0] === "tool" && args[1] === "run") { var p2 = pkgAfter(args, 2); id = pypiName(p2); if (id) id = "pypi:" + id; }
       else if (cmd === "pipx" && args[0] === "run") { var p3 = pkgAfter(args, 1); id = pypiName(p3); if (id) id = "pypi:" + id; }
       if (id && id.charAt(0) !== "@" && id.indexOf(":") < 0) id = "npm:" + id;
+      var remote = typeof s.url === "string" ? s.url : typeof s.serverUrl === "string" ? s.serverUrl : typeof s.httpUrl === "string" ? s.httpUrl : null;
+      if (id === "npm:mcp-remote") for (var r = 0; r < args.length; r++) if (hostName(args[r])) { remote = args[r]; id = null; break; }
       if (id) { add(id); continue; }
-      if (typeof s.url === "string" || typeof s.serverUrl === "string" || typeof s.httpUrl === "string") skipped.push({ name: label, reason: "remote URL (not looked up by address)" });
+      if (remote && hostName(remote)) { add("host:" + hostName(remote)); continue; }
+      if (remote) skipped.push({ name: label, reason: "remote address without a public host name" });
       else if (cmd === "docker" || cmd === "podman") skipped.push({ name: label, reason: "container image (not looked up)" });
       else skipped.push({ name: label, reason: cmd ? "local command (" + cmd.slice(0, 20) + ")" : "no command" });
     }
@@ -1729,13 +1777,18 @@ const CONFIG_UI_JS = String.raw`(function () {
   var box = document.getElementById("cfg"), btn = document.getElementById("cfg-go"), msg = document.getElementById("cfg-msg"), s = document.getElementById("s");
   if (!box || !btn || !msg || !s) return;
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  // 이름 칸에 설정 파일을 잘못 붙여넣고 Check 를 누르면 보내지 않고 위 칸처럼 읽는다. 전체 주소는 보내기 전에 호스트 이름으로 줄인다.
+  if (s.form) s.form.addEventListener("submit", function (e) {
+    if (s.value.indexOf("{") >= 0) { e.preventDefault(); box.value = s.value; s.value = ""; btn.click(); return; }
+    s.value = s.value.replace(/https?:\/\/([^\/?#\s,]+)[^\s,]*/gi, function (_, h) { return "host:" + h.replace(/^.*@/, "").replace(/:\d+$/, ""); });
+  });
   btn.addEventListener("click", function () {
     var r = lowdownExtract(box.value);
     box.value = "";
-    if (r.error === "not_json") { msg.innerHTML = "That is not valid JSON. Paste the whole file, or type names in the box above."; return; }
+    if (r.error === "not_json") { msg.innerHTML = "That is not valid JSON. Paste the whole file, or type names in the box below."; return; }
     if (r.error === "no_servers") { msg.innerHTML = "No mcpServers or servers section was found."; return; }
     s.value = r.ids.join("\n");
-    var html = r.ids.length ? "<p>These " + r.ids.length + " names were put in the box above. Only they are sent when you press Check:</p><ul>" + r.ids.map(function (x) { return "<li><code>" + esc(x) + "</code></li>"; }).join("") + "</ul>" : "<p>No npm or PyPI package was found in the file.</p>";
+    var html = r.ids.length ? "<p>These " + r.ids.length + " names were put in the box below. Only they are sent when you press Check:</p><ul>" + r.ids.map(function (x) { return "<li><code>" + esc(x) + "</code></li>"; }).join("") + "</ul>" : "<p>No server Lowdown can look up was found in the file.</p>";
     if (r.more) html += "<p>" + r.more + " more were left out (up to 25).</p>";
     if (r.skipped.length) html += "<p>Not looked up:</p><ul>" + r.skipped.map(function (x) { return "<li>" + esc(x.name) + ": " + esc(x.reason) + "</li>"; }).join("") + "</ul>";
     msg.innerHTML = html;
@@ -1745,13 +1798,13 @@ const CONFIG_UI_JS = String.raw`(function () {
 
 export function configPasteBlock(): string {
   return (
-    `<details style="margin:.8em 0"><summary><strong>Or paste an MCP config file</strong> (Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and similar JSON files)</summary>` +
+    `<section style="margin:1.6em 0"><label for="cfg"><strong>Paste your MCP config file</strong> (Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and similar JSON files)</label>` +
     `<textarea id="cfg" rows="8" autocomplete="off" spellcheck="false" style="display:block;width:100%;box-sizing:border-box;font:inherit;font-size:.85rem;margin:.4em 0;padding:.5em;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)" placeholder='{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem"]}}}'></textarea>` +
-    `<p class="muted"><strong>The file is read in your browser and is not sent to Lowdown.</strong> Only the npm and PyPI package names it finds are put in the box above, where you can see and edit them before pressing Check. ` +
-    `API keys, environment variables, headers, URLs and other arguments in the file are not read, sent or stored. The paste box is cleared after reading. Without JavaScript this box does nothing; type names above instead.</p>` +
+    `<p class="muted"><strong>The file is read in your browser and is not sent to Lowdown.</strong> Only the package names and the host names of remote servers are put in the box below, where you can see and edit them before pressing Check. ` +
+    `API keys, environment variables, headers, the rest of each address and other arguments are not sent or stored. The paste box is cleared after reading. Without JavaScript this box does nothing; type names below instead.</p>` +
     `<div class="search" style="margin-top:0"><button type="button" id="cfg-go">Read names from the file</button></div>` +
     `<div id="cfg-msg" class="muted" aria-live="polite"></div>` +
-    `</details>` +
+    `</section>` +
     `<script id="cfg-parse">${CONFIG_PARSER_JS}\n${CONFIG_UI_JS}</script>`
   );
 }
@@ -1804,6 +1857,30 @@ export function checkFacts(j: Record<string, any>): string[] {
 
 export type CheckResult = { item: CheckItem; status: "ok" | "none" | "invalid" | "unavailable"; json?: Record<string, any> };
 
+// 주소로 찾은 결과가 하나가 아닐 때의 문장 (2026-12-29). 0곳 = Registry 에 그 주소를 선언한 항목이 없음(서버가 없다는 뜻이 아님).
+const HOST_NONE = "No MCP Registry entry declares this host name, so Lowdown has no record of it. This does not mean it is safe or unsafe.";
+const hostMany = (n: number) => `${n >= HOST_ROWS_MAX ? `${n} or more` : n} MCP Registry entries declare this host name. Check one by its full name`;
+const HOST_ROWS_MAX = 200;
+/** host → 그 호스트를 선언한 Registry 이름들. 읽지 못하면 null. */
+async function namesByHost(supabase: any, hosts: string[]): Promise<Map<string, string[]> | null> {
+  const out = new Map<string, string[]>();
+  const rs = await Promise.all(hosts.map((h) => supabase.from("registry_state").select("name").contains("hosts", [h]).is("removed_at", null).order("name", { ascending: true }).limit(HOST_ROWS_MAX)));
+  for (let i = 0; i < hosts.length; i++) {
+    if (rs[i].error) return null;
+    out.set(hosts[i]!, ((rs[i].data ?? []) as Array<{ name: unknown }>).map((x) => x.name).filter((n): n is string => typeof n === "string" && NAME_RE.test(n)));
+  }
+  return out;
+}
+
+/** 최근 7일 안에 도구가 바뀐 결과인가. 비교한 적이 없으면 null. */
+export function changedRecently(r: CheckResult, today: string): boolean | null {
+  const dc = objOf(objOf(r.json?.scanner)?.definition_changes);
+  if (r.status !== "ok" || !dc) return null;
+  const last = day(dc.last_change);
+  if (!last) return int(dc.compared_days) ? false : null;
+  return Date.parse(today) - Date.parse(last) <= 7 * 86_400_000;
+}
+
 // 결과 하나 → 화면(checkBlock)과 Markdown(checkMarkdown)이 같이 쓰는 판정. 둘이 다르게 말하지 않게 한 곳에서.
 function checkResolve(r: CheckResult) {
   const j = r.json ?? {};
@@ -1818,19 +1895,23 @@ function checkResolve(r: CheckResult) {
   return { j, name, hasPage, cands, noRecord };
 }
 
-function checkBlock(r: CheckResult): string {
+function checkBlock(r: CheckResult, today: string): string {
   const input = `<strong>${esc(r.item.input)}</strong>`;
+  if (r.item.target?.startsWith("host:") && r.status === "none") return `<div class="chk"><p>${input}</p><p class="muted">${esc(HOST_NONE)}</p></div>`;
+  const many = Array.isArray(r.json?.host_names) ? (r.json!.host_names as string[]) : null;
+  if (many) return `<div class="chk"><p>${input}</p><p class="muted">${esc(hostMany(many.length))}: ${many.slice(0, 5).map((c) => `<a href="${esc(pagePath(c))}">${esc(c)}</a>`).join(", ")}${many.length > 5 ? ", …" : ""}</p></div>`;
   if (r.status === "invalid") return `<div class="chk"><p>${input}</p><p class="muted">Not a name Lowdown can look up (use a Registry name, an npm or PyPI package, or a short name).</p></div>`;
   if (r.status === "unavailable") return `<div class="chk"><p>${input}</p><p class="muted">Could not be loaded just now. Reload the page to try again.</p></div>`;
   const { j, name, hasPage, cands, noRecord } = checkResolve(r);
   const head = hasPage
-    ? `<p>${input}${name!.toLowerCase() !== r.item.input.replace(/^mcp:/, "").toLowerCase() ? ` → <code>${esc(name)}</code>` : ""} <span class="muted">· <a href="${esc(pagePath(name!))}">Overview</a> · <a href="${esc(menuPath(name!, "install-check"))}">Before installing</a></span></p>`
+    ? `<p>${input}${name!.toLowerCase() !== r.item.input.replace(/^mcp:/, "").toLowerCase() ? ` → <code>${esc(name)}</code>` : ""} <span class="muted">· <a href="${esc(pagePath(name!))}">Overview</a> · <a href="${esc(menuPath(name!, "install-check"))}">Before installing</a> · <a rel="nofollow" href="${esc(pagePath(name!))}/feed.xml">Changes by RSS</a></span></p>`
     : `<p>${input}</p>`;
+  const recent = changedRecently(r, today) === true;
   if (noRecord) {
     const more = cands.length ? `<p class="muted">Several names match: ${cands.map((c) => `<a href="${esc(pagePath(c))}">${esc(c)}</a>`).join(", ")}. Put the full name on its own line to check one.</p>` : "";
     return `<div class="chk">${head}<p class="muted">${esc(NO_RECORD_CHECK)}</p>${more}</div>`;
   }
-  return `<div class="chk">${head}<ul>${checkFacts(j).map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`;
+  return `<div class="chk">${head}<ul>${checkFacts(j).map((f) => `<li${recent && f.startsWith("Tool definitions last changed") ? ' class="hit"' : ""}>${esc(f)}</li>`).join("")}</ul></div>`;
 }
 
 // 결과 전체를 Markdown 한 덩어리로 (2026-12-03): AI·문서에 그대로 붙여 넣는 용도. 스크립트·전송 없음(한 번 클릭으로 선택).
@@ -1841,6 +1922,8 @@ export function checkMarkdown(results: CheckResult[], share: string, retrieved: 
     const input = r.item.input.replace(/[\r\n]+/g, " ");
     if (r.status === "invalid") { lines.push(`## ${input}`, "- Not a name Lowdown can look up", ""); continue; }
     if (r.status === "unavailable") { lines.push(`## ${input}`, "- Could not be loaded when this page was made", ""); continue; }
+    if (input.startsWith("host:") && r.status === "none") { lines.push(`## ${input}`, `- ${HOST_NONE}`, ""); continue; }
+    if (Array.isArray(r.json?.host_names)) { const m = r.json!.host_names as string[]; lines.push(`## ${input}`, `- ${hostMany(m.length)}: ${m.slice(0, 5).join(", ")}${m.length > 5 ? ", …" : ""}`, ""); continue; }
     const { j, name, hasPage, cands, noRecord } = checkResolve(r);
     const shown = hasPage && name!.toLowerCase() !== input.replace(/^mcp:/, "").toLowerCase() ? `${input} → ${name}` : input;
     lines.push(`## ${shown}`);
@@ -1861,10 +1944,11 @@ export function checkMarkdown(results: CheckResult[], share: string, retrieved: 
 }
 
 export function renderCheck(plan: CheckPlan, results: CheckResult[], rawInput: string, today = new Date().toISOString().slice(0, 10)): string {
-  const parts: string[] = [`<p class="muted"><a href="/">Lowdown</a> · <a href="/servers">All observed servers</a></p>`, `<h1>Check several MCP servers at once</h1>`];
-  parts.push(`<p>Paste the MCP servers you use or plan to install. Each one gets Lowdown's recorded facts with dates: the latest daily check, tool definition changes, payment asked when connecting, declared packages and Registry declarations. No scores and no ranking.</p>`);
-  parts.push(checkForm(plan.empty ? rawInput.slice(0, CHECK_INPUT_MAX) : plan.items.map((i) => i.input).join("\n")));
-  parts.push(configPasteBlock());
+  const parts: string[] = [`<p class="muted"><a href="/">Lowdown</a> · <a href="/servers">All observed servers</a></p>`, `<h1>Check my MCP servers</h1>`];
+  parts.push(`<p class="lead">See which of your servers changed their tools, and when. Each one gets Lowdown's recorded facts with dates: the latest daily check, tool definition changes, payment asked when connecting, declared packages and Registry declarations. No scores and no ranking.</p>`);
+  // 결과가 있으면 결과가 먼저, 없으면 붙여넣기 칸이 먼저
+  const form = configPasteBlock() + checkForm(plan.empty ? "" : plan.items.map((i) => i.input).join("\n"));
+  if (plan.empty) parts.push(form);
   if (!plan.empty) {
     const notes: string[] = [];
     if (plan.duplicates) notes.push(`${plan.duplicates} repeated name${plan.duplicates === 1 ? " was" : "s were"} shown once`);
@@ -1872,7 +1956,11 @@ export function renderCheck(plan: CheckPlan, results: CheckResult[], rawInput: s
     if (plan.truncated) notes.push(`the input was cut at ${CHECK_INPUT_MAX} characters`);
     parts.push(`<h2>Results (${plan.items.length})</h2>`);
     if (notes.length) parts.push(`<p class="muted">${esc(notes.join("; "))}.</p>`);
-    parts.push(results.map(checkBlock).join(""));
+    const seen = results.map((r) => changedRecently(r, today)).filter((x) => x !== null);
+    const hits = seen.filter(Boolean).length;
+    if (seen.length) parts.push(`<p class="lead"><strong${hits ? ' class="hit"' : ""}>${hits} of ${seen.length} server${seen.length === 1 ? "" : "s"} with a compared tool list changed ${seen.length === 1 ? "its" : "their"} tools in the last 7 days.</strong> A change is often a normal update.</p>`);
+    parts.push(results.map((r) => checkBlock(r, today)).join(""));
+    parts.push(`<h2>Check other servers</h2>${form}`);
     const share = `${SITE}${checkUrl(plan.items.map((i) => i.input))}`;
     parts.push(`<h2>Copy these results</h2><p class="muted">As Markdown, to paste into an AI assistant or a document (one click selects it).</p>` +
       `<pre class="pick" style="white-space:pre-wrap">${esc(checkMarkdown(results, share, today))}</pre>`);
@@ -1907,7 +1995,7 @@ export function renderSitemap(rows: ListRow[]): string {
 //   없으면 넣지 않는다. 예전엔 최신 점검일(latest_day)이라 바뀐 게 없어도 매일 새 날짜였다(Bing 은 lastmod 로 재크롤 순서를 정함).
 export const SITEMAP_PART_SIZE = 5_000; // 규격 상한 50,000 보다 작게
 const MAX_SITEMAP_ROWS = 500_000;
-export const STATIC_PAGES = ["/", "/servers", "/agents", "/privacy", "/terms"] as const;
+export const STATIC_PAGES = ["/", "/servers", "/agents", "/privacy", "/terms", "/connect", "/operators", "/data", "/status"] as const;
 export type SitemapEntry = { loc: string; lastmod: string | null };
 
 /** 목록 → 중복 없는 서버 URL (target_id 순). deleted 와 이름 형식 밖은 뺀다.
@@ -2123,13 +2211,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const results: CheckResult[] = new Array(plan.items.length);
     let next = 0;
     let anyUnavailable = false;
+    // 주소(host:)는 먼저 Registry 이름으로 바꾼다. 하나면 그 이름으로 조회, 여럿이면 이름 목록, 없으면 없다고 적는다.
+    const hosts = [...new Set(plan.items.flatMap((x) => (x.target?.startsWith("host:") ? [x.target.slice(5)] : [])))];
+    const byHost = hosts.length && supabase ? await namesByHost(supabase, hosts) : null;
     const worker = async () => {
       while (next < plan.items.length) {
         const i = next++;
         const item = plan.items[i]!;
         if (!item.target) { results[i] = { item, status: "invalid" }; continue; }
+        let target = item.target;
+        if (target.startsWith("host:")) {
+          const names = byHost?.get(target.slice(5));
+          if (!names) { results[i] = { item, status: "unavailable" }; anyUnavailable = true; continue; }
+          if (names.length === 0) { results[i] = { item, status: "none" }; continue; }
+          if (names.length > 1) { results[i] = { item, status: "ok", json: { host_names: names } }; continue; }
+          target = `mcp:${names[0]}`;
+        }
         try {
-          const r = await fetch(`https://${host}/api/reputation/${encodeURIComponent(item.target).replace(/%2F/g, "/").replace(/%3A/g, ":").replace(/%40/g, "@")}?ref=page${req.query.nc === "1" ? "&nc=1" : ""}`, {
+          const r = await fetch(`https://${host}/api/reputation/${encodeURIComponent(target).replace(/%2F/g, "/").replace(/%3A/g, ":").replace(/%40/g, "@")}?ref=page${req.query.nc === "1" ? "&nc=1" : ""}`, {
             headers: { "user-agent": ua ?? "", accept: "application/json" },
             signal: AbortSignal.timeout(8000),
           });

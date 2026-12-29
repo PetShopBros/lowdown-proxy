@@ -60,11 +60,51 @@
     {
       "source": "/",
       "has": [{ "type": "header", "key": "user-agent", "value": ".*(Claude-User|ChatGPT-User|Perplexity-User|Claude-SearchBot|OAI-SearchBot).*" }],
-      "destination": "/api/page?kind=home&nc=1"
+      "destination": "/api/face?kind=home&nc=1"
     },
     {
       "source": "/",
-      "destination": "/api/page?kind=home"
+      "destination": "/api/face?kind=home"
+    },
+    {
+      "source": "/connect",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(Claude-User|ChatGPT-User|Perplexity-User|Claude-SearchBot|OAI-SearchBot).*" }],
+      "destination": "/api/face?kind=connect&nc=1"
+    },
+    {
+      "source": "/connect",
+      "destination": "/api/face?kind=connect"
+    },
+    {
+      "source": "/operators",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(Claude-User|ChatGPT-User|Perplexity-User|Claude-SearchBot|OAI-SearchBot).*" }],
+      "destination": "/api/face?kind=operators&nc=1"
+    },
+    {
+      "source": "/operators",
+      "destination": "/api/face?kind=operators"
+    },
+    {
+      "source": "/data",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(Claude-User|ChatGPT-User|Perplexity-User|Claude-SearchBot|OAI-SearchBot).*" }],
+      "destination": "/api/face?kind=data&nc=1"
+    },
+    {
+      "source": "/data",
+      "destination": "/api/face?kind=data"
+    },
+    {
+      "source": "/status",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(Claude-User|ChatGPT-User|Perplexity-User|Claude-SearchBot|OAI-SearchBot).*" }],
+      "destination": "/api/face?kind=status&nc=1"
+    },
+    {
+      "source": "/status",
+      "destination": "/api/face?kind=status"
+    },
+    {
+      "source": "/fonts/schibsted-grotesk.woff2",
+      "destination": "/public/fonts/schibsted-grotesk.woff2"
     },
     {
       "source": "/openapi.json",
