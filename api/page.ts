@@ -1485,6 +1485,11 @@ export const OPERATOR_LINE =
   `<p><strong>Run an MCP server?</strong> Search its name above to see what Lowdown has recorded, then request a free report from its page. ` +
   `<a href="${SAMPLE_REPORT_PATH}">See a sample report (PDF)</a>.</p>`;
 
+// 월간 보고서 목록 (2026-12-29, 이반 승인): 달마다 고치지 않도록 목록 주소로 잇는다(scanner/pages.ts 가 만든다).
+export const REPORTS_LINE =
+  `<p><strong>Monthly reports:</strong> <a href="https://petshopbros.github.io/lowdown-pages/reports/">MCP server reports by month</a>, ` +
+  `with how many servers answered, asked for credentials or changed their tools.</p>`;
+
 export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?: string } = {}): string {
   const items = rows
     .map((r) => ({ n: nameOf(r.target_id), r }))
@@ -1503,6 +1508,7 @@ export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?
           searchForm() +
           OPERATOR_LINE +
           CHECK_LINE +
+          REPORTS_LINE +
           BULK_LINE +
           (opts.statusHtml ?? "") +
           `<h2>Observed servers</h2>`

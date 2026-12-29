@@ -129,11 +129,20 @@ ul{padding-left:1.2em}li{margin:.25em 0}code{font-size:.88em;word-break:break-wo
 th,td{text-align:left;padding:.4em .5em;border-bottom:1px solid var(--line);vertical-align:top}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 footer{margin-top:3em;padding-top:1em;border-top:1px solid var(--line)}`;
 
-/** 게시용 완성 HTML. 첫 # 제목을 <title> 로 쓰고, 첫 일반 문단을 설명으로 쓴다. */
+/** 검색 결과에 보일 설명: "In short" 의 첫 줄(그달의 숫자). 그 절이 없는 옛 보고서는 첫 일반 문단. */
+export function monthlyDescription(md: string): string | null {
+  const lines = md.split(/\r?\n/);
+  const at = lines.indexOf('## In short');
+  const first = at >= 0 ? lines.slice(at + 1).find((l) => l.trim()) : undefined;
+  if (first?.startsWith('- ')) return first.slice(2).replace(/\*\*/g, '').trim();
+  return lines.find((l) => l.trim() && !/^[#>|_<-]/.test(l.trim()))?.trim() ?? null;
+}
+
+/** 게시용 완성 HTML. 첫 # 제목을 <title> 로 쓴다. */
 export function renderMonthlyHtml(md: string, month: string): string {
   if (!/^\d{4}-\d{2}$/.test(month)) throw new Error(`month must look like YYYY-MM: ${month}`);
   const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() ?? `Lowdown report ${month}`;
-  const desc = md.split(/\r?\n/).find((l) => l.trim() && !/^[#>|_<-]/.test(l.trim()))?.trim() ?? title;
+  const desc = monthlyDescription(md) ?? title;
   const canonical = `${REPORTS_BASE}/${month}.html`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -147,7 +156,7 @@ export function renderMonthlyHtml(md: string, month: string): string {
 <style>${STYLE}</style></head>
 <body><main>
 ${mdToHtml(md)}
-<footer class="muted"><p>Lowdown: <a href="https://lowdown-proxy.vercel.app/">lowdown-proxy.vercel.app</a> · Data: <a href="https://github.com/PetShopBros/lowdown-data">lowdown-data (CC BY 4.0)</a> · Questions: <a href="https://github.com/PetShopBros/lowdown-proxy/issues">GitHub issues</a></p></footer>
+<footer class="muted"><p><a href="${REPORTS_BASE}/">All monthly reports</a> · Lowdown: <a href="https://lowdown-proxy.vercel.app/">lowdown-proxy.vercel.app</a> · Data: <a href="https://github.com/PetShopBros/lowdown-data">lowdown-data (CC BY 4.0)</a> · Questions: <a href="https://github.com/PetShopBros/lowdown-proxy/issues">GitHub issues</a></p></footer>
 </main></body></html>
 `;
 }

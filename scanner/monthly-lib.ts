@@ -863,6 +863,13 @@ const ABOUT_SECTION = [
   'Lowdown is made by ART2META: https://art2meta.com/',
 ];
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** 보고서 제목 (2026-12-29): 검색하는 말(MCP server report, 달)과 그달의 첫 숫자. 비교한 서버가 없으면 숫자 없이. */
+export function monthlyTitle(month: string, changedShare: string | null): string {
+  const [y, m] = month.split('-');
+  return `MCP Server Report, ${MONTH_NAMES[Number(m) - 1]} ${y}${changedShare ? `: ${changedShare} changed their tools` : ''}`;
+}
+
 export function renderMonthly(d: MonthlyData): string {
   const labels = basisLabels(parseMonth(d.month));
   const s = d.status;
@@ -875,11 +882,11 @@ export function renderMonthly(d: MonthlyData): string {
   const radarRemoved = c.notable.R3_tool_removed ?? 0;
   const radarPackages = NOTABLE_RULES.filter((r) => r.startsWith('P')).reduce((a, r) => a + (c.notable[r] ?? 0), 0);
   const out: string[] = [
-    `# Lowdown Ecosystem Observation Report — ${d.month}`,
+    `# ${monthlyTitle(d.month, tc.eligible > 0 ? pct(tc.changed, tc.eligible) : null)}`,
     '',
     'MCP servers are the connectors that let AI assistants such as ChatGPT and Claude use outside tools and data. This report records what servers in the official MCP Registry declared, and what Lowdown observed when it checked them.',
     '',
-    'How Lowdown\'s own records were read and used is in the separate Data Access Report.',
+    'This is the monthly Lowdown Ecosystem Observation Report. How Lowdown\'s own records were read and used is in the separate Data Access Report.',
     '',
     d.partial ? `> DRAFT: generated ${d.generated_at} before the month closed. Numbers will change.` : `> Generated ${d.generated_at} from the database. Period: ${d.period.start} to ${d.period.end} (UTC, end excluded).`,
     '',

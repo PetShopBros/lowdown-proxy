@@ -5,6 +5,7 @@ import {
   confirmedSinceEntered,
   lastFactOn,
   parseDeclared,
+  parseReport,
   planSite,
   renderIndexJson,
   serverPath,
@@ -243,5 +244,26 @@ describe('사이트', () => {
     const idx = JSON.parse(renderIndexJson(p.records, new Map([['io.github.a/ev', '2026-10-24']]), '2026-10-24T03:00:00.000Z'));
     assert.equal(idx.with_facts, 1);
     assert.equal(idx.servers[0].last_checked_on, '2026-10-24');
+  });
+
+  test('월간 보고서: 목록·첫 화면·사이트맵에 새 달부터, 초안과 다른 파일은 뺀다', () => {
+    const html = (title: string, quote: string) => `<title>${title}</title>\n<meta name="description" content="A &amp; B">\n<blockquote>${quote}</blockquote>`;
+    const nov = parseReport('2026-11.html', html('Report &amp; Nov', 'Generated 2026-12-01T02:43:41.511Z from the database.'))!;
+    const dec = parseReport('2026-12.html', html('Report Dec', 'Generated 2027-01-01T01:00:00.000Z from the database.'))!;
+    assert.deepEqual(nov, { month: '2026-11', title: 'Report & Nov', description: 'A & B', generatedOn: '2026-12-01' });
+    assert.equal(parseReport('2026-12.html', html('Report Dec', 'DRAFT: generated 2026-12-29T01:00:00.000Z')), null);
+    assert.equal(parseReport('index.html', html('x', 'y')), null);
+    assert.equal(parseReport('2026-13.html', html('x', 'y')), null);
+
+    const p = plan({ reports: [nov, dec] });
+    const list = p.files.get('reports/index.html')!;
+    assert.ok(list.indexOf('reports/2026-12.html') < list.indexOf('reports/2026-11.html'));
+    assert.match(list, />Report &amp; Nov<\/a>/);
+    assert.match(list, /<link rel="canonical" href="https:\/\/example\.test\/lowdown-pages\/reports\/">/);
+    assert.match(p.files.get('index.html')!, /<h2>Monthly reports<\/h2>/);
+    const map = p.files.get('sitemap.xml')!;
+    assert.match(map, /<loc>https:\/\/example\.test\/lowdown-pages\/reports\/<\/loc><lastmod>2027-01-01<\/lastmod>/);
+    assert.match(map, /reports\/2026-11\.html<\/loc><lastmod>2026-12-01<\/lastmod>/);
+    assert.equal(p.files.has('reports/2026-11.html'), false); // 보고서 파일 자체는 쓰지 않는다
   });
 });

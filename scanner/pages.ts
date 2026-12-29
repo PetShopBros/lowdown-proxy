@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join } from 'node:path';
 import { supabaseHeaders, type SupabaseConfig } from './lib.ts';
 import { fetchNpmState, getKeyset, type NpmChangeRow } from './npm-lib.ts';
-import { lastCheckedDates, planSite, renderIndexJson, SERVER_SCHEMA, type RegistryChangeRow, type RegistryEntryRow } from './pages-lib.ts';
+import { lastCheckedDates, parseReport, planSite, renderIndexJson, SERVER_SCHEMA, type RegistryChangeRow, type RegistryEntryRow } from './pages-lib.ts';
 import { fetchPypiState, type PypiChangeRow } from './pypi-lib.ts';
 
 const MIN_REGISTRY_ACTIVE = 1000;
@@ -106,6 +106,17 @@ async function main(): Promise<void> {
     if (typeof j.with_facts === 'number') prevWithFacts = j.with_facts;
   }
 
+  // 게시된 월간 보고서(사람이 넣은 YYYY-MM.html). 읽기만 하고 고치지 않는다.
+  const reportsDir = join(docs, 'reports');
+  const reports = (existsSync(reportsDir) ? readdirSync(reportsDir) : [])
+    .filter((f) => f.endsWith('.html') && f !== 'index.html')
+    .flatMap((f) => {
+      const r = parseReport(f, readFileSync(join(reportsDir, f), 'utf8'));
+      if (!r) console.log(`report skipped (name, title or draft): ${f}`);
+      return r ? [r] : [];
+    });
+  console.log(`reports: ${reports.map((r) => r.month).join(', ') || '(none)'}`);
+
   // 2) 읽기
   const entries = await getKeyset<RegistryEntryRow & Record<string, unknown>>(cfg, 'registry_state', 'name,version,status,packages_key,first_seen_at,baseline,removed_at', 'name', [], {});
   const npmState = await fetchNpmState(cfg);
@@ -121,7 +132,7 @@ async function main(): Promise<void> {
   if (pypiState.length < MIN_PYPI_STATE) fail(`PyPI 상태가 ${pypiState.length}행뿐입니다(최소 ${MIN_PYPI_STATE}).`);
 
   // 3) 계획
-  const plan = planSite({ entries, npmState, pypiState, npmChanges, pypiChanges, registryChanges, published, cfg: site });
+  const plan = planSite({ entries, npmState, pypiState, npmChanges, pypiChanges, registryChanges, published, reports, cfg: site });
   const withFacts = plan.records.filter((r) => r.facts.length > 0).length;
   console.log(`plan: ${plan.records.length} pages (new-or-current with facts ${plan.qualifying}, kept from before ${plan.keptFromBefore}), skipped names ${plan.skippedNames}`);
   const byCode = new Map<string, number>();

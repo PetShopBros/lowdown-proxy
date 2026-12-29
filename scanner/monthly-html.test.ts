@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { escapeHtml, inline, mdToHtml, renderMonthlyHtml } from './monthly-html-lib.ts';
+import { escapeHtml, inline, mdToHtml, monthlyDescription, renderMonthlyHtml } from './monthly-html-lib.ts';
 
 const SAMPLE = [
   '# Lowdown Ecosystem Observation Report — 2026-11',
@@ -56,7 +56,14 @@ test('완성 페이지: 제목, 설명, canonical, 다크 모드, 꼬리말', ()
   assert.match(html, /<title>Lowdown Ecosystem Observation Report — 2026-11<\/title>/);
   assert.match(html, /<meta name="description" content="What MCP Registry servers declared/);
   assert.match(html, /<link rel="canonical" href="https:\/\/petshopbros\.github\.io\/lowdown-pages\/reports\/2026-11\.html">/);
+  assert.match(html, /<a href="https:\/\/petshopbros\.github\.io\/lowdown-pages\/reports\/">All monthly reports<\/a>/);
   assert.match(html, /prefers-color-scheme:dark/);
   assert.match(html, /name="viewport"/);
   assert.throws(() => renderMonthlyHtml(SAMPLE, '2026-1'));
+});
+
+test('설명: In short 첫 줄(굵게 표시 제거), 없으면 첫 문단', () => {
+  assert.equal(monthlyDescription('# T\n\nIntro.\n\n## In short\n\n- **42.7% of the servers** changed (1 of 2).\n- next'), '42.7% of the servers changed (1 of 2).');
+  assert.equal(monthlyDescription(SAMPLE), 'What MCP Registry servers declared and what Lowdown observed about them.');
+  assert.equal(monthlyDescription('# only a title'), null);
 });

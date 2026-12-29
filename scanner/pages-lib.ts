@@ -471,7 +471,7 @@ function page(title: string, body: string, cfg: SiteConfig, canonical: string, d
 <style>${CSS}</style>
 </head>
 <body><main>
-<nav><a href="${esc(cfg.baseUrl)}">All server records</a><a href="${esc(cfg.marketUrl)}">Daily record</a><a href="${esc(cfg.marketUrl)}about.html">About Lowdown records</a></nav>
+<nav><a href="${esc(cfg.baseUrl)}reports/">Monthly reports</a><a href="${esc(cfg.baseUrl)}">All server records</a><a href="${esc(cfg.marketUrl)}">Daily record</a><a href="${esc(cfg.marketUrl)}about.html">About Lowdown records</a></nav>
 ${body}
 <footer class="muted">Data: CC BY 4.0, Lowdown (<a href="${DATASET_URL}">lowdown-data</a>). Facts as recorded; no scores or rankings.</footer>
 </main></body>
@@ -550,7 +550,46 @@ const FACT_TITLE: Record<FactCode, string> = {
   declared_package_project_status: 'Declared PyPI project not active (archived, quarantined or deprecated)',
 };
 
-export function renderIndexHtml(records: readonly ServerRecord[], cfg: SiteConfig): string {
+// ─────────────────────────────────────────────
+// 월간 보고서 목록 (2026-12-29): 보고서 파일은 사람이 docs/reports/ 에 넣는다. 여기서는 목록과 사이트맵만 만든다.
+// ─────────────────────────────────────────────
+
+export interface ReportEntry {
+  month: string;
+  title: string;
+  description: string;
+  /** 보고서에 적힌 생성일. 못 찾으면 null */
+  generatedOn: string | null;
+}
+
+const unesc = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+
+/** docs/reports/ 의 파일 하나 → 목록 항목. YYYY-MM.html 이 아니거나 제목이 없거나 초안이면 null. */
+export function parseReport(file: string, html: string): ReportEntry | null {
+  const month = /^(\d{4}-(?:0[1-9]|1[0-2]))\.html$/.exec(file)?.[1];
+  const title = /<title>([^<]+)<\/title>/.exec(html)?.[1]?.trim();
+  if (!month || !title || /<blockquote>DRAFT:/.test(html)) return null;
+  const description = /<meta name="description" content="([^"]*)">/.exec(html)?.[1] ?? '';
+  return { month, title: unesc(title), description: unesc(description), generatedOn: /<blockquote>Generated (\d{4}-\d{2}-\d{2})T/.exec(html)?.[1] ?? null };
+}
+
+const newestFirst = (reports: readonly ReportEntry[]) => [...reports].sort((a, b) => (a.month > b.month ? -1 : a.month < b.month ? 1 : 0));
+const reportUrl = (r: ReportEntry, cfg: SiteConfig) => `${cfg.baseUrl}reports/${r.month}.html`;
+
+export function renderReportsHtml(reports: readonly ReportEntry[], cfg: SiteConfig): string {
+  const parts = [
+    '<h1>MCP server reports by month</h1>',
+    '<p class="lead">What servers in the official MCP Registry declared each month, and what Lowdown observed when it checked them: how many answered, how many asked for credentials, and how many changed their tools.</p>',
+  ];
+  for (const r of newestFirst(reports)) {
+    parts.push(`<h2><a href="${esc(reportUrl(r, cfg))}">${esc(r.title)}</a></h2><p>${esc(r.description)}</p>${r.generatedOn ? `<p class="muted">${esc(r.month)}, generated ${esc(r.generatedOn)}</p>` : ''}`);
+  }
+  if (reports.length === 0) parts.push('<p>No report has been published yet.</p>');
+  parts.push('<p>Look up one server: <a href="https://lowdown.art2meta.com/">lowdown.art2meta.com</a></p>');
+  return page('MCP server reports by month — Lowdown', parts.join('\n'), cfg, `${cfg.baseUrl}reports/`, 'Monthly reports on MCP servers in the official MCP Registry: how many answered, asked for credentials or changed their tools, as recorded by Lowdown.');
+}
+
+export function renderIndexHtml(records: readonly ServerRecord[], cfg: SiteConfig, reports: readonly ReportEntry[] = []): string {
   const parts: string[] = [];
   const current = records.filter((r) => r.facts.length > 0);
   parts.push('<h1>MCP server records: declared package status</h1>');
@@ -558,6 +597,11 @@ export function renderIndexHtml(records: readonly ServerRecord[], cfg: SiteConfi
     `<p class="lead">Official MCP Registry entries whose declared npm or PyPI packages carry a status flag on npm or PyPI. ${current.length.toLocaleString('en-US')} entries currently have at least one recorded fact.</p>`,
   );
   parts.push('<p class="muted">Each record links an MCP Registry entry to the state of the packages it declares. The Registry does not show package state, and npm and PyPI do not show Registry entries; these records connect the two. Facts only: no scores, rankings or safety judgments. Records are not removed when a state changes; the change is added to the history.</p>');
+  if (reports.length > 0) {
+    parts.push('<h2>Monthly reports</h2><ul>');
+    for (const r of newestFirst(reports)) parts.push(`<li><a href="${esc(reportUrl(r, cfg))}">${esc(r.title)}</a></li>`);
+    parts.push('</ul>');
+  }
   for (const code of FACT_CODES) {
     const items = current.filter((r) => r.facts.some((f) => f.code === code)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     if (items.length === 0) continue;
@@ -578,11 +622,14 @@ export function renderIndexHtml(records: readonly ServerRecord[], cfg: SiteConfi
   return page('MCP server records: declared package status — Lowdown', parts.join('\n'), cfg, cfg.baseUrl, 'Official MCP Registry entries whose declared npm or PyPI packages are deprecated, yanked, not active or return HTTP 404, as recorded by Lowdown.');
 }
 
-export function renderSitemap(records: readonly ServerRecord[], cfg: SiteConfig): string {
+export function renderSitemap(records: readonly ServerRecord[], cfg: SiteConfig, reports: readonly ReportEntry[] = []): string {
   const sorted = [...records].sort((a, b) => (a.page_url < b.page_url ? -1 : 1));
   const all = sorted.map(lastFactOn).sort();
   const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'];
   lines.push(`<url><loc>${esc(cfg.baseUrl)}</loc>${all.length ? `<lastmod>${all.at(-1)}</lastmod>` : ''}</url>`);
+  const lastmod = (d: string | null | undefined) => (d ? `<lastmod>${d}</lastmod>` : '');
+  lines.push(`<url><loc>${esc(cfg.baseUrl)}reports/</loc>${lastmod(newestFirst(reports)[0]?.generatedOn)}</url>`);
+  for (const r of newestFirst(reports)) lines.push(`<url><loc>${esc(reportUrl(r, cfg))}</loc>${lastmod(r.generatedOn)}</url>`);
   for (const r of sorted) lines.push(`<url><loc>${esc(r.page_url)}</loc><lastmod>${lastFactOn(r)}</lastmod></url>`);
   lines.push('</urlset>');
   return `${lines.join('\n')}\n`;
@@ -609,6 +656,8 @@ export interface PlanInput {
   registryChanges: readonly RegistryChangeRow[];
   /** 이미 페이지가 있는 Registry 이름(지우지 않기 위해) */
   published: ReadonlySet<string>;
+  /** 이미 게시한 월간 보고서(목록·사이트맵용) */
+  reports?: readonly ReportEntry[];
   cfg: SiteConfig;
 }
 
@@ -671,8 +720,9 @@ export function planSite(i: PlanInput): SitePlan {
     files.set(`${path}.json`, serializeRecord(r));
     files.set(`${path}.html`, renderServerHtml(r, i.cfg));
   }
-  files.set('index.html', renderIndexHtml(records, i.cfg));
-  files.set('sitemap.xml', renderSitemap(records, i.cfg));
+  files.set('index.html', renderIndexHtml(records, i.cfg, i.reports));
+  files.set('reports/index.html', renderReportsHtml(i.reports ?? [], i.cfg));
+  files.set('sitemap.xml', renderSitemap(records, i.cfg, i.reports));
   return { files, records, qualifying, keptFromBefore: kept, skippedNames: skipped };
 }
 
