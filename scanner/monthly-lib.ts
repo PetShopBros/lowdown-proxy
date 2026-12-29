@@ -859,7 +859,9 @@ export function renderMonthly(d: MonthlyData): string {
   const out: string[] = [
     `# Lowdown Ecosystem Observation Report — ${d.month}`,
     '',
-    'What MCP Registry servers declared and what Lowdown observed about them. How Lowdown\'s own records were read and used is in the separate Data Access Report.',
+    'MCP servers are the connectors that let AI assistants such as ChatGPT and Claude use outside tools and data. This report records what servers in the official MCP Registry declared, and what Lowdown observed when it checked them.',
+    '',
+    'How Lowdown\'s own records were read and used is in the separate Data Access Report.',
     '',
     d.partial ? `> DRAFT: generated ${d.generated_at} before the month closed. Numbers will change.` : `> Generated ${d.generated_at} from the database. Period: ${d.period.start} to ${d.period.end} (UTC, end excluded).`,
     '',

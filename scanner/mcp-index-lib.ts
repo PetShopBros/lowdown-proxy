@@ -208,7 +208,7 @@ export function indexSection(s: IndexSummary): string[] {
     `- Servers that answered \`tools/list\` without credentials: ${n(last.answering)} (${n(first.answering)} on ${first.day})`,
     `- New MCP Registry entries in the last 7 days: ${n(last.new_7d)}`,
     `- Servers whose tool definitions changed from one day to the next, fixed sample, last 7 days: ${share(last.changed_share_7d)} a day`,
-    `- Share of the fixed sample of 10,000 entries that answered: ${share(last.fixed_share)} (${share(first.fixed_share)} on ${first.day})`,
+    `- Share of the fixed sample checked that day that answered: ${share(last.fixed_share)} (${share(first.fixed_share)} on ${first.day})`,
     '',
     '| Day (UTC) | Index | Servers that answered | New entries, 7 days | Changed per day, 7 days |',
     '| --- | --- | --- | --- | --- |',
