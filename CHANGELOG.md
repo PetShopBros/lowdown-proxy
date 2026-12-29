@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - `/check` also finds remote servers by address. Only the host name is used; the path, the query and any credentials in an address are dropped. Results come first and say how many servers changed their tools in the last 7 days.
 - Pages share one header, colors and typeface (Schibsted Grotesk, SIL Open Font License, served from this site).
 - The header shows the Lowdown logo, and the colors follow it (navy and blue). Pages also carry it as the browser tab icon.
+- `/servers` lists every server with a recorded daily check, 1,000 to a page (`/servers?page=2` and so on), and states the full number. It used to stop at 10,000 rows. `/servers` is still the first page.
 
 ### Changed (2026-12-29, monthly report)
 - The report opens with one sentence on what MCP servers are. The index section says that the fixed-sample share counts the members checked that day.

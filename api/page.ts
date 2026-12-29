@@ -1511,16 +1511,35 @@ export const REPORTS_LINE =
   `<p><strong>Monthly reports:</strong> <a href="https://petshopbros.github.io/lowdown-pages/reports/">MCP server reports by month</a>, ` +
   `with how many servers answered, asked for credentials or changed their tools.</p>`;
 
-export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?: string } = {}): string {
+// 서버 목록 쪽 나누기 (2026-12-29, 이반 승인): 1만 줄에서 잘려 "9503 servers" 라고 적던 것을 고침. /servers = 첫 쪽, 나머지는 ?page=N.
+//   한 쪽은 DB 요청 한 번(1,000줄). 모든 쪽 번호를 링크로 두어 수집기가 어느 서버든 두 번 만에 닿는다.
+export const LIST_PAGE_SIZE = 1_000;
+export type ListPage = { page: number; pages: number; total: number };
+/** ?page= → 쪽 번호. 없으면 1, 모양이 틀리면 null(404). */
+export function listPageOf(raw: unknown): number | null {
+  if (raw === undefined || raw === "") return 1;
+  return typeof raw === "string" && /^[1-9]\d{0,3}$/.test(raw) ? Number(raw) : null;
+}
+export const listPath = (page: number) => (page === 1 ? "/servers" : `/servers?page=${page}`);
+export function listNav(p: ListPage): string {
+  if (p.pages < 2) return "";
+  const step = (n: number, label: string, rel: string) => (n >= 1 && n <= p.pages ? `<a rel="${rel}" href="${listPath(n)}">${label}</a>` : "");
+  const nums = Array.from({ length: p.pages }, (_, i) => i + 1).map((n) => (n === p.page ? `<strong aria-current="page">${n}</strong>` : `<a href="${listPath(n)}">${n}</a>`));
+  return `<nav class="menu" aria-label="Pages of the server list">${step(p.page - 1, "Previous", "prev")}${step(p.page + 1, "Next", "next")}${nums.join("")}</nav>`;
+}
+
+export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?: string; list?: ListPage } = {}): string {
+  const lp = opts.list;
+  const num = (v: number) => v.toLocaleString("en-US");
   const items = rows
     .map((r) => ({ n: nameOf(r.target_id), r }))
     .filter((x): x is { n: string; r: ListRow } => x.n !== null)
     .map(({ n, r }) => `<li><a href="${esc(pagePath(n))}">${esc(n)}</a> <span class="muted">${esc(STATE_TEXT[r.latest_state ?? ""] ?? "")}${day(r.latest_day) ? `, ${esc(day(r.latest_day))}` : ""}</span></li>`);
   const home = opts.home === true;
   return shell({
-    title: home ? "Lowdown: daily evidence about MCP servers" : "MCP servers observed by Lowdown: daily status and tool changes",
-    description: `Daily status and tool definition changes for ${items.length} MCP Registry servers observed by Lowdown.`,
-    canonical: home ? `${SITE}/` : `${SITE}/servers`,
+    title: home ? "Lowdown: daily evidence about MCP servers" : `MCP servers observed by Lowdown: daily status and tool changes${lp && lp.page > 1 ? ` (page ${lp.page})` : ""}`,
+    description: `Daily status and tool definition changes for ${num(lp?.total ?? items.length)} MCP Registry servers observed by Lowdown.${lp && lp.page > 1 ? ` Page ${lp.page} of ${lp.pages}.` : ""}`,
+    canonical: home ? `${SITE}/` : `${SITE}${listPath(lp?.page ?? 1)}`,
     noindex: false,
     body:
       (home
@@ -1534,9 +1553,11 @@ export function renderIndex(rows: ListRow[], opts: { home?: boolean; statusHtml?
           (opts.statusHtml ?? "") +
           `<h2>Observed servers</h2>`
         : `<h1>MCP servers observed by Lowdown</h1>` + searchForm() + CHECK_LINE + BULK_LINE) +
-      `<p class="lead">${esc(items.length)} MCP Registry servers with a recorded daily check. Each page states whether the server answered initialize and tools/list, whether it required authentication, and how its tool definitions changed, with dates.</p>` +
+      `<p class="lead">${esc(num(lp?.total ?? items.length))} MCP Registry servers with a recorded daily check${lp ? ", including servers that have since left the Registry" : ""}. Each page states whether the server answered initialize and tools/list, whether it required authentication, and how its tool definitions changed, with dates.</p>` +
       `<p class="muted">Recorded facts from one network location, not scores. <a href="${SITE}/llms.txt">llms.txt</a> · <a href="https://github.com/PetShopBros/lowdown-data">dataset</a></p>` +
-      `<ul>${items.join("")}</ul>`,
+      (lp ? `<h2>By name, page ${lp.page} of ${lp.pages}</h2>${listNav(lp)}` : "") +
+      `<ul>${items.join("")}</ul>` +
+      (lp ? listNav(lp) : ""),
   });
 }
 
@@ -2081,6 +2102,22 @@ async function listRows(supabase: any, max = MAX_LIST): Promise<ListRow[] | null
   return out;
 }
 
+/** 서버 목록 한 쪽 + 전체 수. 없는 쪽이면 "none", 읽지 못하면 null. */
+async function listPageRows(supabase: any, page: number): Promise<{ rows: ListRow[]; list: ListPage } | "none" | null> {
+  const from = (page - 1) * LIST_PAGE_SIZE;
+  const r = await supabase
+    .from("target_status_summary")
+    .select("target_id,latest_day,latest_state", { count: "exact" })
+    .like("target_id", "mcp:%/%")
+    .order("target_id", { ascending: true })
+    .range(from, from + LIST_PAGE_SIZE - 1);
+  if (r.error) return r.error.code === "PGRST103" ? "none" : null; // PGRST103: 끝을 넘은 범위
+  const rows = (r.data ?? []) as ListRow[];
+  if (typeof r.count !== "number") return null;
+  if (rows.length === 0) return "none";
+  return { rows, list: { page, pages: Math.max(1, Math.ceil(r.count / LIST_PAGE_SIZE)), total: r.count } };
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "GET" && req.method !== "HEAD") return res.status(405).send("Method not allowed");
   const kind = typeof req.query.kind === "string" ? req.query.kind : "";
@@ -2193,15 +2230,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         body = renderUrlset(part);
       }
     }
-  } else if (kind === "index" || kind === "home") {
+  } else if (kind === "index") {
+    const page = listPageOf(req.query.page);
+    if (page === null) return res.status(404).send("Not found");
     if (!supabase) return unavailable();
-    const statusP = kind === "home" ? latestStatus() : Promise.resolve(null);
+    const got = await listPageRows(supabase, page);
+    if (!got) return unavailable();
+    if (got === "none") return res.status(404).send("Not found");
+    path = listPath(page);
+    body = renderIndex(got.rows, { list: got.list });
+  } else if (kind === "home") {
+    if (!supabase) return unavailable();
+    const statusP = latestStatus();
     const rows = await listRows(supabase);
     if (!rows) return unavailable();
     // 첫 주소로 들어온 방문은 utm_source(예: chatgpt.com)까지 남긴다 — AI 답변에서 클릭해 온 방문을 셀 수 있게
     const utm = typeof req.query.utm_source === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(req.query.utm_source) ? req.query.utm_source : null;
-    path = kind === "index" ? "/servers" : `/${utm ? `?utm_source=${utm}` : ""}`;
-    body = renderIndex(rows, { home: kind === "home", statusHtml: renderStatus(await statusP) });
+    path = `/${utm ? `?utm_source=${utm}` : ""}`;
+    body = renderIndex(rows, { home: true, statusHtml: renderStatus(await statusP) });
   } else if (kind === "check") {
     // 여러 서버 한 번에 (2026-12-03 B-2): 이름마다 기존 조회 API 전체 응답. 동시 6개, 하나당 8초. 실패한 것만 "다시 불러오기" 안내.
     const rawInput = Array.isArray(req.query.s) ? req.query.s.filter((x) => typeof x === "string").join("\n") : typeof req.query.s === "string" ? req.query.s : "";
